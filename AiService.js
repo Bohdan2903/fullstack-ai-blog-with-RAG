@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { getAiDeps } from './ai/container.js';
 import { buildGraph, turnInput } from './ai/graph.js';
 import { createChatUIStream } from './ai/stream.js';
@@ -55,13 +54,15 @@ function turnToUIMessages(threadId, turn, i) {
 }
 
 class AiService {
-  async ask(question, threadId) {
+  // Without a threadId the question is one-off: the graph runs without the checkpointer, so nothing
+  // is stored for it. `signal` stops the run when the client disconnects.
+  async ask(question, threadId, { signal } = {}) {
     const startedAt = Date.now();
-    const id = threadId ?? `ask-${randomUUID()}`;
     let state;
     try {
-      const graph = await buildGraph(getAiDeps());
-      state = await graph.invoke(turnInput(question), { configurable: { thread_id: id } });
+      const graph = await buildGraph(getAiDeps(), { memory: Boolean(threadId) });
+      const config = threadId ? { configurable: { thread_id: threadId }, signal } : { signal };
+      state = await graph.invoke(turnInput(question), config);
     } catch (err) {
       throw upstream(err);
     }
@@ -72,7 +73,7 @@ class AiService {
   }
 
   // Returns a UI message stream for one chat turn. Errors after this point become `error` chunks.
-  async chat(threadId, question) {
+  async chat(threadId, question, { signal } = {}) {
     const startedAt = Date.now();
     let graph;
     try {
@@ -84,6 +85,7 @@ class AiService {
       graph,
       threadId,
       question,
+      signal,
       onDone: async ({ steps, answer, sources }) => {
         logAi('chat', { threadId, steps, startedAt });
         await recordTurn(threadId, { question, answer, sources });

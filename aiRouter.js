@@ -1,6 +1,7 @@
 import express from 'express';
 import AiController from './AiController.js';
 import { isAiConfigured } from './ai/config.js';
+import { aiRateLimit } from './rateLimit.js';
 
 const router = express.Router();
 
@@ -18,9 +19,10 @@ router.get('/search', AiController.search);
 router.get('/threads', AiController.listThreads);
 router.get('/threads/:id', AiController.getThread);
 router.delete('/threads/:id', AiController.deleteThread);
-router.post('/ask', requireAiKey, AiController.ask);
-router.post('/chat', requireAiKey, AiController.chat);
-router.post('/posts/:id/summary', requireAiKey, AiController.summary);
-router.post('/posts/:id/tags', requireAiKey, AiController.tags);
+// Model calls cost money (or free-tier quota): these routes are also rate limited per client.
+router.post('/ask', requireAiKey, aiRateLimit, AiController.ask);
+router.post('/chat', requireAiKey, aiRateLimit, AiController.chat);
+router.post('/posts/:id/summary', requireAiKey, aiRateLimit, AiController.summary);
+router.post('/posts/:id/tags', requireAiKey, aiRateLimit, AiController.tags);
 
 export default router;

@@ -50,13 +50,15 @@ function citationFilter(sourceCount) {
 
 // Runs one chat turn and returns an AI SDK UI message stream (ReadableStream of UIMessageChunk).
 // Chunks: start, data-step (transient), text, tool input/output, data-sources, finish, or error.
-export function createChatUIStream({ graph, threadId, question, onDone }) {
+// `signal` aborts the graph run (the client went away): no more model calls, and the turn is not saved.
+export function createChatUIStream({ graph, threadId, question, onDone, signal }) {
   const config = { configurable: { thread_id: threadId } };
   return createUIMessageStream({
     execute: async ({ writer }) => {
       const graphStream = await graph.stream(turnInput(question), {
         ...config,
         streamMode: ['messages', 'custom', 'values'],
+        signal,
       });
       let sourceCount = 0;
       const adapted = toUIMessageStream(
@@ -93,6 +95,8 @@ export function createChatUIStream({ graph, threadId, question, onDone }) {
         }
       }
 
+      if (signal?.aborted) return;
+
       const snapshot = await graph.getState(config);
       const values = snapshot.values ?? {};
       if (forwardedText === 0 && values.answer) {
@@ -126,6 +130,10 @@ export function createChatUIStream({ graph, threadId, question, onDone }) {
       writer.write({ type: 'finish' });
     },
     onError: (err) => {
+      if (signal?.aborted) {
+        console.log(`[ai] chat thread=${threadId} aborted by the client`);
+        return GENERIC_ERROR;
+      }
       console.error('AI chat stream failed:', err?.message ?? err);
       return safeErrorText(err);
     },

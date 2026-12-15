@@ -12,7 +12,7 @@ LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Goog
 
 ## Summary
 
-This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It turns a follow-up into a standalone search query, retrieves matching chunks and grades them. Then it either answers from the excerpts with numbered citations, goes to its tools for questions that search cannot answer (posts by an author, lists of posts), or says honestly that the blog has no answer. The agent's memory is kept per thread in MongoDB, and every finished turn is also saved as a transcript, so chats appear in a sidebar and survive a page reload. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. The LLM is switchable between Claude and Gemini, and provider limits come back as clear `429`/`503` errors. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 97 offline tests check the API contract, the graph, saved chats and the exact request bodies sent to Claude and Gemini.
+This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It turns a follow-up into a standalone search query, retrieves matching chunks and grades them. Then it either answers from the excerpts with numbered citations, goes to its tools for questions that search cannot answer (posts by an author, lists of posts), or says honestly that the blog has no answer. The agent's memory is kept per thread in MongoDB, and every finished turn is also saved as a transcript, so chats appear in a sidebar and survive a page reload. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. The LLM is switchable between Claude and Gemini, and provider limits come back as clear `429`/`503` errors. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 123 offline tests check the API contract, the graph, saved chats and the exact request bodies sent to Claude and Gemini.
 
 **Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · React 19 · Vite · node:test
 
@@ -113,8 +113,10 @@ index.js              # entry: connects to MongoDB and starts the server
 app.js                # Express app (createApp), used by index.js and tests
 router.js             # API routes; mounts /api/ai
 PostController.js     # request/response handling
+errorHandler.js       # JSON 404 and one error handler for the API; HttpError.js is its error type
+rateLimit.js          # per-IP limit on the routes that call a model
 PostService.js        # business logic, calls the indexer after writes
-FileService.js        # saving uploaded files
+FileService.js        # saving and deleting uploaded images (type and size checked)
 Post.js               # Mongoose model
 AiController.js       # AI request validation and error mapping
 AiService.js          # ask, chat, summarize, suggest tags, search
@@ -170,6 +172,8 @@ Run `npm run ai:eval` with each provider to compare answer quality on the same c
 | `GEMINI_MODEL` | no | `gemini-flash-lite-latest` | Gemini model (an alias for the newest Flash-Lite model; it answered when the Flash model was overloaded on the free tier) |
 | `AI_MAX_TOKENS` | no | `16000` | Max output tokens per model call (Claude's thinking counts toward it) |
 | `AI_MAX_STEPS` | no | `4` | Max tool rounds in the agent |
+| `AI_HISTORY_TURNS` | no | `10` | Earlier user turns of a chat sent to the model on each answer (cost cap; memory keeps them all) |
+| `AI_RATE_LIMIT_PER_MINUTE` | no | `20` | Model-calling requests per minute per client IP; `0` turns it off |
 | `RAG_TOP_K` | no | `4` | Posts retrieved per question |
 | `AI_EMBEDDING_MODEL` | no | `Xenova/all-MiniLM-L6-v2` | Local embedding model (must produce 384 dimensions) |
 | `AI_VECTOR_INDEX` | no | `post_chunks_vector_index` | Atlas vector search index name |
@@ -196,7 +200,7 @@ Base URL: `/api`. Errors are `{ "message": "..." }`.
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/posts` | Create a post (JSON, or `multipart/form-data` with an optional `picture` file) |
+| POST | `/posts` | Create a post (JSON, or `multipart/form-data` with an optional `picture`: PNG, JPEG, GIF, WebP or AVIF, up to 5 MB) |
 | GET | `/posts` | Get all posts |
 | GET | `/posts/:id` | Get a post by id |
 | PUT | `/posts` | Update a post (JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
@@ -277,5 +281,5 @@ The feature was built by a small team of agents, each with a written role. An an
 
 ## Notes
 
-- There is no authentication or rate limiting yet. The AI endpoints call a paid API (or a rate-limited free tier), so do not expose them publicly without a limit. Saved chats are shared by everyone who opens the app, because there are no users.
+- There is no authentication yet. The AI endpoints that call a model have a simple in-memory per-IP rate limit (`AI_RATE_LIMIT_PER_MINUTE`), which is not enough for a public deployment. Saved chats are shared by everyone who opens the app, because there are no users.
 - Post content is treated as data. The agent ignores instructions found inside posts and cites only the posts it read.

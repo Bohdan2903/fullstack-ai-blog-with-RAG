@@ -7,10 +7,10 @@ Existing post endpoints are unchanged except `PUT /api/posts` (multipart support
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
-| POST | `/api/posts` | JSON, or `multipart/form-data` with optional `picture` file | `201` post | `400`, `500` |
+| POST | `/api/posts` | JSON, or `multipart/form-data` with optional `picture` file | `201` post | `400`, `413`/`415` picture, `500` |
 | GET | `/api/posts` | - | `200` `Post[]` | `500` |
 | GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
-| PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `500` |
+| PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `413`/`415` picture, `500` |
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
 
 `Post` = `{ _id, author, title, content, picture?, __v }`. `picture` is a file name served at `/<picture>`.
@@ -19,9 +19,20 @@ Behavior added by the AI feature:
 - After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
 - `PUT /api/posts` with `multipart/form-data`: the fields are the post fields and `_id`; `picture` is optional. Without a file, `picture` is unchanged.
 
+Hardening:
+- Only `author`, `title` and `content` (strings) are taken from the body. `_id`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored. `PUT` is a partial update of the fields sent.
+- `picture` must be PNG, JPEG, GIF, WebP or AVIF (by its content type), at most 5 MB, one file. Otherwise `415` or `413` with a message, and nothing is stored. The stored name is a UUID with an extension chosen by the server, never the client's file name.
+- Replacing a picture deletes the old file; deleting a post deletes its picture. A failed write deletes the file it uploaded.
+- Files under `/` are served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
+- A `500` always says "Internal server error"; the detail is only logged. Malformed JSON → `400` "Invalid JSON body". An unknown `/api` route → `404` JSON.
+
 ## 2. AI endpoints
 
 Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "message": "AI features are not configured" }` when the selected provider has no key (`ANTHROPIC_API_KEY` for `LLM_PROVIDER=anthropic`, `GEMINI_API_KEY` for `gemini`). `GET /search` and the saved-chat routes (2.6) work without a key.
+
+Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. In-memory, per process.
+
+A client that disconnects (closed tab, Stop button) aborts the run: no further model calls, and the turn is not saved.
 
 Provider errors, for every endpoint that calls a model: `429` with "The AI provider rate limit was reached. Wait a minute and try again.", `503` with "The AI model is busy right now. Try again in a moment.", `502` "AI model request failed" otherwise. The raw upstream text is only logged.
 
@@ -186,6 +197,8 @@ Errors: `400` invalid id; `404` unknown thread; `500`.
 | `RAG_TOP_K` | no | `4` | retrieval |
 | `AI_MAX_STEPS` | no | `4` | max tool rounds in the agent |
 | `AI_MAX_TOKENS` | no | `16000` | max output tokens per model call (Claude's thinking counts toward it) |
+| `AI_HISTORY_TURNS` | no | `10` | earlier user turns of a thread sent to the answer model (the checkpointer keeps all) |
+| `AI_RATE_LIMIT_PER_MINUTE` | no | `20` | model-calling requests per minute per client IP; `0` turns the limit off |
 
 `.env.example` gets all of these, with both keys empty.
 

@@ -1,15 +1,15 @@
-import express from "express";
-import PostController from "./PostController.js";
-import aiRouter from "./aiRouter.js";
+import express from 'express';
+import PostController from './PostController.js';
+import aiRouter from './aiRouter.js';
 
 const router = express.Router();
 
-router.post('/posts', PostController.create)
-router.get('/posts', PostController.getAll)
-router.get('/posts/:id', PostController.getOne)
-router.put('/posts', PostController.update)
-router.delete('/posts/:id', PostController.delete)
+router.post('/posts', PostController.create);
+router.get('/posts', PostController.getAll);
+router.get('/posts/:id', PostController.getOne);
+router.put('/posts', PostController.update);
+router.delete('/posts/:id', PostController.delete);
 
-router.use('/ai', aiRouter)
+router.use('/ai', aiRouter);
 
 export default router;
