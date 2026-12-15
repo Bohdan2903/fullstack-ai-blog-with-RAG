@@ -22,6 +22,7 @@ export default function App() {
           <Route path="/posts/:id/edit" element={<PostForm />} />
           <Route path="/posts/:id" element={<PostPage />} />
           <Route path="/ask" element={<AskPage />} />
+          <Route path="/ask/:threadId" element={<AskPage />} />
           <Route path="*" element={<p className="empty">Page not found.</p>} />
         </Routes>
       </main>

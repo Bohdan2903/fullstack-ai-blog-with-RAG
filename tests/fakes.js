@@ -11,6 +11,7 @@ import { createApp } from '../app.js';
 import { setAiDeps, resetAiDeps } from '../ai/container.js';
 import { MemoryVectorStore } from '../ai/vectorStore.js';
 import { MemoryPostsRepo } from '../ai/postsRepo.js';
+import { MemoryThreadsRepo } from '../ai/threadsRepo.js';
 import { createIndexer } from '../ai/indexer.js';
 
 // Never let an unmocked Mongo call hang for 10 seconds: fail at once.
@@ -210,8 +211,9 @@ export async function memoryWorld(posts = []) {
 }
 
 // Starts createApp() on a random port with the given AI dependencies injected.
+// Chat transcripts default to an in-memory repo, so no test touches MongoDB by accident.
 export async function startApp(deps = {}) {
-  setAiDeps(deps);
+  setAiDeps({ threads: new MemoryThreadsRepo(), ...deps });
   const server = createApp().listen(0);
   await once(server, 'listening');
   const { port } = server.address();

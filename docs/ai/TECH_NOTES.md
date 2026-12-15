@@ -30,7 +30,7 @@ Frontend (`client/`): React + Vite + `@ai-sdk/react` **4.x** (it pairs with `ai`
 ## LLM: Claude Opus 5.5
 
 - Model ID: `claude-opus-5-5` (exact string, no date suffix). Read it from env `ANTHROPIC_MODEL` with this default.
-- Credential: `ANTHROPIC_API_KEY` in `.env`. Not present on the dev machine yet, so nothing may depend on a live call to start or pass tests.
+- Credential: `ANTHROPIC_API_KEY` in `.env`. The dev machine runs on Gemini, so the Claude path is checked only by the request-body tests; nothing may depend on a live call to start or pass tests.
 - Opus 5.5 rules (the API returns 400 otherwise):
   - **No sampling params**: never pass `temperature`, `topP`, `topK`. `ChatAnthropic` 1.6.9 sends none by default and strips them for this model; just do not set them.
   - **Thinking is always on**: never pass `thinking: {type: "disabled"}` or `budget_tokens`. Omit `thinking`. Control depth with `outputConfig: { effort: "low" | "medium" | "high" }` (default is `medium`; set it explicitly: e.g. `low` for query rewriting and grading, `medium` for answers).

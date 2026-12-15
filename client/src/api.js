@@ -66,3 +66,8 @@ export const updatePost = (id, fields, picture) =>
 
 export const summarizePost = (id) => request(`/ai/posts/${id}/summary`, { method: 'POST' });
 export const suggestTags = (id) => request(`/ai/posts/${id}/tags`, { method: 'POST' });
+
+// Saved chats (no API key needed).
+export const listThreads = () => request('/ai/threads');
+export const getThread = (id) => request(`/ai/threads/${encodeURIComponent(id)}`);
+export const deleteThread = (id) => request(`/ai/threads/${encodeURIComponent(id)}`, { method: 'DELETE' });

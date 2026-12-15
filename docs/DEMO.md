@@ -35,11 +35,21 @@ Ask in the "Ask the blog" chat. Questions in one group go in the same chat; pres
 | Edit "Three days in Lisbon": change 600 to 900 euros | How much did the Lisbon trip cost? *(new chat)* | 900 euros, not 600 |
 | Delete "Learning to bake sourdough bread" | How long does a sourdough starter take? *(new chat)* | Not found |
 
-## 4. One-shot actions
+## 4. Saved chats
+
+| Step | Expected |
+|---|---|
+| Ask a question in a new chat | The chat appears at the top of the sidebar, titled with the question; the URL changes to `/ask/<id>` |
+| Reload the page | The questions, answers and sources are still there |
+| Ask a follow-up in that chat | The agent remembers the context (memory comes from the checkpointer) |
+| Open another chat from the sidebar, then come back | Each chat shows its own history |
+| Delete a chat with × | It leaves the sidebar; opening its URL starts an empty chat |
+
+## 5. One-shot actions
 
 Open "Three mistakes I made with RAG" and press Summary and Tags. Expect a 2 to 4 sentence summary about the three mistakes and tags such as `rag`, `vector-search`, `embeddings`.
 
-## 5. Notes
+## 6. Notes
 
 - On the Gemini free tier one question makes 3 or more model calls; pause between questions if you hit the per-minute limit.
 - The default embedding model is English-only. For posts in Russian or other languages set `AI_EMBEDDING_MODEL=Xenova/paraphrase-multilingual-MiniLM-L12-v2` (also 384 dimensions, so the index stays the same) and run `npm run ai:reindex`. This option has not been tested yet.

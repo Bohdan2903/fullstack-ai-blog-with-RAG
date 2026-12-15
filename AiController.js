@@ -4,6 +4,8 @@ import { getAiDeps } from './ai/container.js';
 import { getConfig } from './ai/config.js';
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
+// Thread ids come from the client (crypto.randomUUID); letters, digits, - and _ only.
+const THREAD_ID = /^[\w-]{1,100}$/;
 
 function handleError(res, err) {
   if (err instanceof UpstreamError) {
@@ -40,8 +42,8 @@ class AiController {
         return badRequest(res, 'question must be 1 to 1000 characters');
       }
       const { threadId } = req.body;
-      if (threadId !== undefined && (typeof threadId !== 'string' || threadId.length < 1 || threadId.length > 100)) {
-        return badRequest(res, 'threadId must be a string of 1 to 100 characters');
+      if (threadId !== undefined && (typeof threadId !== 'string' || !THREAD_ID.test(threadId))) {
+        return badRequest(res, 'threadId must be 1 to 100 letters, digits, - or _');
       }
       const result = await AiService.ask(question, threadId);
       return res.json(result);
@@ -53,8 +55,8 @@ class AiController {
   async chat(req, res) {
     try {
       const { threadId } = req.body ?? {};
-      if (typeof threadId !== 'string' || threadId.length < 1 || threadId.length > 100) {
-        return badRequest(res, 'threadId is required');
+      if (typeof threadId !== 'string' || !THREAD_ID.test(threadId)) {
+        return badRequest(res, 'threadId is required: 1 to 100 letters, digits, - or _');
       }
       const question = lastUserText(req.body?.messages);
       if (question.length < 1 || question.length > 1000) {
@@ -68,6 +70,38 @@ class AiController {
         console.error(err);
         return res.end();
       }
+      return handleError(res, err);
+    }
+  }
+
+  async listThreads(req, res) {
+    try {
+      return res.json(await AiService.listThreads());
+    } catch (err) {
+      return handleError(res, err);
+    }
+  }
+
+  async getThread(req, res) {
+    try {
+      const { id } = req.params;
+      if (!THREAD_ID.test(id)) return badRequest(res, 'invalid thread id');
+      const thread = await AiService.getThread(id);
+      if (!thread) return res.status(404).json({ message: 'Thread not found' });
+      return res.json(thread);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  }
+
+  async deleteThread(req, res) {
+    try {
+      const { id } = req.params;
+      if (!THREAD_ID.test(id)) return badRequest(res, 'invalid thread id');
+      const existed = await AiService.deleteThread(id);
+      if (!existed) return res.status(404).json({ message: 'Thread not found' });
+      return res.status(204).end();
+    } catch (err) {
       return handleError(res, err);
     }
   }

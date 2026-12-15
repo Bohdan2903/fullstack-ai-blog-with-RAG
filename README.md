@@ -4,7 +4,7 @@ A blog-posts REST API built with **Node.js**, **Express 5** and **MongoDB Atlas 
 
 - **RAG** over the posts: chunking, local embeddings, Atlas Vector Search, semantic search
 - **"Ask the blog" agent** in **LangGraph.js**: rewrite, retrieve, grade, answer with tools, memory per thread
-- **Streaming chat** in the Vercel AI SDK UI message format (`useChat` compatible)
+- **Streaming chat** in the Vercel AI SDK UI message format (`useChat` compatible), with **saved chats** in a sidebar
 - **One-shot AI actions**: post summary and suggested tags
 - **Offline RAG evaluation**: hit rate at k and MRR, plus an optional answer-quality judge
 
@@ -12,7 +12,7 @@ LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Goog
 
 ## Summary
 
-This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It rewrites the question, retrieves matching chunks, grades their relevance, and then either answers with numbered citations (calling its own tools when it needs more) or says honestly that the blog has no answer. Conversations keep their memory per thread in MongoDB. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 73 offline tests check the API contract, the graph and the exact request bodies sent to Claude.
+This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It turns a follow-up into a standalone search query, retrieves matching chunks and grades them. Then it either answers from the excerpts with numbered citations, goes to its tools for questions that search cannot answer (posts by an author, lists of posts), or says honestly that the blog has no answer. The agent's memory is kept per thread in MongoDB, and every finished turn is also saved as a transcript, so chats appear in a sidebar and survive a page reload. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. The LLM is switchable between Claude and Gemini, and provider limits come back as clear `429`/`503` errors. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 97 offline tests check the API contract, the graph, saved chats and the exact request bodies sent to Claude and Gemini.
 
 **Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · React 19 · Vite · node:test
 
@@ -36,6 +36,7 @@ flowchart LR
   G -->|answer + ToolNode| LLM[LLM: Claude or Gemini]
   G -->|tools: get_post, posts_by_author, list_posts, search_posts| M
   G <-->|memory per threadId| CK[(MongoDB checkpoints)]
+  AS -->|transcript per turn| TH[(chat_threads: saved chats for the UI)]
   G -->|stream.js: UI message chunks| C
 ```
 
@@ -43,13 +44,65 @@ Agent graph:
 
 ```mermaid
 flowchart TD
-  S([START]) --> RW[rewrite] --> RT[retrieve] --> GR[grade]
+  S([START]) --> RW[rewrite, follow-ups only] --> RT[retrieve] --> GR[grade]
   GR -->|relevant| AG[agent]
-  GR -->|not relevant| NF[not_found, no model call]
+  GR -->|needsTools: author, list of posts| AG
+  GR -->|neither| NF[not_found, no model call]
   AG -->|tool calls, steps < AI_MAX_STEPS| TN[tools] --> AG
   AG -->|final answer| E([END])
   NF --> E
 ```
+
+## How it works
+
+### 1. RAG pipeline: posts become searchable knowledge
+
+| Step | What happens | Code |
+|---|---|---|
+| Chunking | Each post's content is split with `RecursiveCharacterTextSplitter`: 800 characters, overlap 100, so a fact on a chunk border is not lost. The title is prepended to every chunk before embedding, so short posts still match on their topic | `ai/chunking.js` |
+| Embeddings | Every chunk becomes a 384-number vector with `Xenova/all-MiniLM-L6-v2`, run locally through Transformers.js: no API key, no cost, works offline in tests | `ai/embeddings.js` |
+| Vector store | Chunks with their vectors and `postId`, `title`, `author` go to the `post_chunks` collection. **MongoDB Atlas Vector Search** keeps an ANN index on the `embedding` field (cosine similarity, 384 dimensions) with `postId` and `author` as filter fields | `ai/vectorStore.js`, `scripts/create-index.js` |
+| Index sync | `PostService` re-indexes a post after create and update and removes its chunks after delete. A failure is logged, never fails the CRUD response; `npm run ai:reindex` repairs drift | `PostService.js`, `ai/indexer.js` |
+| Retrieval | The question is embedded the same way and sent as a `$vectorSearch` aggregation stage (top k by meaning, not by keywords). Chunks are grouped so each post appears once, with its best score | `ai/retriever.js` |
+
+Why semantic search: "zero results without an error" finds a post that says "the index dimensions do not match the model", though the two share no keywords. `GET /api/ai/search` exposes this step alone, without an LLM.
+
+### 2. Agent workflow (LangGraph.js)
+
+The agent is an explicit `StateGraph`, not one big prompt, so every branch is visible in the UI and testable offline.
+
+1. **rewrite**: on a follow-up ("and what chunk size?") the model turns the message plus the thread history into a standalone search query (structured output, low effort). The first message of a thread is searched as is, without a model call.
+2. **retrieve**: vector search, top `RAG_TOP_K` posts.
+3. **grade**: the model returns two booleans with structured output: `relevant` (the excerpts answer the question) and `needsTools` (they do not, but the tools can: posts by an author, a list of posts, a post by title).
+4. **agent**: answers with the excerpts in the system prompt and four tools bound (`search_posts`, `get_post`, `posts_by_author`, `list_posts`). It may loop through `ToolNode` up to `AI_MAX_STEPS`; at the limit the tools stay defined with `tool_choice: "none"`, so it must write an answer from what it has.
+5. **not_found**: a fixed honest answer with no model call, so the agent cannot invent one.
+
+Answers cite sources as `[n]`. Citations to posts the agent never read are removed, also while the answer streams.
+
+### 3. Streaming, memory and saved chats
+
+- `ai/stream.js` turns the LangGraph stream into the Vercel AI SDK UI message stream (SSE): graph steps (`data-step`), answer text, tool calls with their input and output, and the sources. The React page reads it with `useChat`.
+- **Agent memory**: LangGraph's `MongoDBSaver` checkpointer stores the full message history per `threadId` (collections `checkpoints`, `checkpoint_writes`), including thinking blocks and tool calls that the model needs to continue.
+- **Saved chats**: after each finished turn the question, the answer and its sources are written to `chat_threads`. This transcript is a stable read model for the UI: the sidebar lists chats, `/ask/:threadId` reloads one, and deleting a chat removes the transcript and the agent memory together.
+
+### 4. AI engineering techniques used
+
+| Technique | Where |
+|---|---|
+| Retrieval-augmented generation with grounded citations | `ai/retriever.js`, `ai/graph.js`, `ai/prompts.js` |
+| Query rewriting for follow-ups | `rewrite` node |
+| Relevance grading and routing (answer, tools, not found) | `grade` node |
+| Tool calling in a capped loop | `ai/tools.js`, `ToolNode`, `AI_MAX_STEPS` |
+| Structured output with JSON Schema (Zod) | grade, rewrite (`withStructuredOutput(..., { method: "jsonSchema" })`), summary and tags (`Output.object`) |
+| Conversation memory per thread | `MongoDBSaver` |
+| Token streaming in a standard UI protocol | `@ai-sdk/langchain` `toUIMessageStream`, `useChat` |
+| Prompt-injection defence: post text is data, never instructions | `ai/prompts.js`, demo post 6 |
+| Provider abstraction: Claude or Gemini by one env var | `ai/models.js`, `ai/languageModel.js` |
+| Provider errors mapped to `429`/`503`/`502`; raw upstream text only logged | `ai/errors.js` |
+| Cost bounds: step cap, top k, max tokens, one retry on Gemini | `ai/config.js`, `ai/models.js` |
+| Retrieval evaluation: hit rate at k, MRR, optional LLM-as-judge | `scripts/eval-rag.js` |
+| Offline tests through dependency injection (fake models, in-memory stores) | `ai/container.js`, `tests/fakes.js` |
+| Contract tests on the raw request bodies sent to Claude and Gemini | `tests/request-body.test.js`, `tests/gemini.test.js` |
 
 Full design: `docs/ai/ARCHITECTURE.md`. Requirements and acceptance criteria: `docs/ai/REQUIREMENTS.md`. HTTP contract: `docs/ai/API_CONTRACT.md`.
 
@@ -66,11 +119,14 @@ Post.js               # Mongoose model
 AiController.js       # AI request validation and error mapping
 AiService.js          # ask, chat, summarize, suggest tags, search
 aiRouter.js           # /api/ai routes, API key check
-ai/                   # config, models, embeddings, chunking, vector store, indexer,
-                      # retriever, tools, graph, prompts, actions, stream, container (DI)
+ai/                   # config, models (LangChain), languageModel (AI SDK), embeddings,
+                      # chunking, vectorStore, indexer, retriever, postsRepo, threadsRepo
+                      # (saved chats), tools, graph, prompts, actions, stream, errors,
+                      # container (DI)
 scripts/              # create-index, reindex, eval-rag
 eval/                 # rag-cases.json, fixtures/posts.json, results/ (git-ignored)
-client/               # React + Vite UI (separate package)
+client/               # React + Vite UI (separate package): posts, "Ask the blog" with saved chats
+tests/                # offline node:test suites and fakes
 static/               # uploaded images
 ```
 
@@ -157,6 +213,9 @@ Uploaded images are served at `http://localhost:5050/<filename>`.
 | POST | `/ai/posts/:id/summary` | Two to four sentence summary of a post |
 | POST | `/ai/posts/:id/tags` | 3 to 6 suggested tags (not saved) |
 | GET | `/ai/search?q=&limit=&author=` | Semantic search, no LLM, works without an API key |
+| GET | `/ai/threads` | Saved chats, newest first (no API key needed) |
+| GET | `/ai/threads/:id` | A saved chat as AI SDK UI messages, for `useChat({ messages })` |
+| DELETE | `/ai/threads/:id` | Delete a chat and the agent's memory of it |
 
 ### Examples
 
@@ -201,11 +260,22 @@ curl "http://localhost:5050/api/ai/search?q=vector%20index%20dimensions&limit=3"
 
 `npm run ai:eval` runs 12 question and expected-post pairs (`eval/rag-cases.json`) over fixture posts (`eval/fixtures/posts.json`) with an in-memory vector store and the local embedder. It needs no MongoDB and no API key, prints a table with hit rate at k and MRR, and writes `eval/results/latest.json` (git-ignored). With the selected provider's key set, it also runs the agent on each case and asks a second model call to judge the answer and its citation.
 
-## How the agent team built it
+## How the agent team built it (AI-assisted workflow)
 
-The feature was built by a small team of agents, each with a written role. An analyst wrote the requirements, the API contract and the architecture (`docs/ai/`). A backend agent implemented the API, the RAG pipeline and the LangGraph agent. A frontend agent built the React client. A tester wrote the offline tests against the acceptance criteria in `REQUIREMENTS.md`. A reviewer checked the changes, the backend and frontend agents fixed the confirmed issues, and the tester re-ran the suite. A final human-guided pass added tests on the raw Claude request bodies and fixed what they caught. The role definitions live in `.claude/agents/`, so the same team can be reused for the next feature. Verified technical facts and hard constraints (model rules for Opus 5.5, package versions, the Atlas dimension rule) are recorded in `docs/ai/TECH_NOTES.md`, so each agent worked from the same facts.
+```mermaid
+flowchart LR
+  AN[analyst: requirements, contract, architecture] --> BE[backend]
+  AN --> FE[frontend]
+  BE --> TS[tester]
+  FE --> TS
+  TS --> RV[reviewer]
+  RV -->|confirmed issues| BE
+  RV -->|confirmed issues| FE
+```
+
+The feature was built by a small team of agents, each with a written role. An analyst wrote the requirements, the API contract and the architecture (`docs/ai/`). A backend agent implemented the API, the RAG pipeline and the LangGraph agent. A frontend agent built the React client. A tester wrote the offline tests against the acceptance criteria in `REQUIREMENTS.md`. A reviewer checked the changes, the backend and frontend agents fixed the confirmed issues, and the tester re-ran the suite. A final human-guided pass added tests on the raw Claude request bodies and fixed what they caught. The role definitions live in `.claude/agents/`, so the same team can be reused for the next feature. Verified technical facts and hard constraints (model rules for Opus 5.5, package versions, the Atlas dimension rule) are recorded in `docs/ai/TECH_NOTES.md`, so each agent worked from the same facts. Later iterations (the Gemini provider, routing author questions to tools, provider error handling, saved chats) followed the same loop in one session: spec in `docs/ai/`, code, offline tests, review, then a manual check with `docs/DEMO.md`.
 
 ## Notes
 
-- There is no authentication or rate limiting yet. The AI endpoints call a paid API, so do not expose them publicly without a limit.
+- There is no authentication or rate limiting yet. The AI endpoints call a paid API (or a rate-limited free tier), so do not expose them publicly without a limit. Saved chats are shared by everyone who opens the app, because there are no users.
 - Post content is treated as data. The agent ignores instructions found inside posts and cites only the posts it read.

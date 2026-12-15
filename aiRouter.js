@@ -14,6 +14,10 @@ function requireAiKey(req, res, next) {
 }
 
 router.get('/search', AiController.search);
+// Saved chats need no model call, so no key either.
+router.get('/threads', AiController.listThreads);
+router.get('/threads/:id', AiController.getThread);
+router.delete('/threads/:id', AiController.deleteThread);
 router.post('/ask', requireAiKey, AiController.ask);
 router.post('/chat', requireAiKey, AiController.chat);
 router.post('/posts/:id/summary', requireAiKey, AiController.summary);

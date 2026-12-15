@@ -28,6 +28,32 @@ function logAi(route, { threadId, steps, startedAt }) {
   console.log(`[ai] ${route} thread=${threadId ?? '-'} steps=${steps ?? '-'} ms=${ms}`);
 }
 
+// Saves a finished turn to the UI transcript. Best effort: a failure is logged and never fails
+// the answer the user already has.
+async function recordTurn(threadId, turn) {
+  if (!threadId || !turn.answer) return;
+  try {
+    await getAiDeps().threads.recordTurn(threadId, turn);
+  } catch (err) {
+    console.error('[ai] saving chat transcript failed:', err.message);
+  }
+}
+
+// One transcript turn as two AI SDK UI messages, so useChat can show a saved chat as is.
+function turnToUIMessages(threadId, turn, i) {
+  return [
+    { id: `${threadId}-u${i}`, role: 'user', parts: [{ type: 'text', text: turn.question }] },
+    {
+      id: `${threadId}-a${i}`,
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: turn.answer },
+        { type: 'data-sources', data: { sources: turn.sources } },
+      ],
+    },
+  ];
+}
+
 class AiService {
   async ask(question, threadId) {
     const startedAt = Date.now();
@@ -40,10 +66,9 @@ class AiService {
       throw upstream(err);
     }
     logAi('ask', { threadId, steps: state.steps, startedAt });
-    return {
-      answer: state.answer,
-      sources: state.sources.map(({ postId, title, author }) => ({ postId, title, author })),
-    };
+    const sources = state.sources.map(({ postId, title, author }) => ({ postId, title, author }));
+    await recordTurn(threadId, { question, answer: state.answer, sources });
+    return { answer: state.answer, sources };
   }
 
   // Returns a UI message stream for one chat turn. Errors after this point become `error` chunks.
@@ -59,8 +84,40 @@ class AiService {
       graph,
       threadId,
       question,
-      onDone: ({ steps }) => logAi('chat', { threadId, steps, startedAt }),
+      onDone: async ({ steps, answer, sources }) => {
+        logAi('chat', { threadId, steps, startedAt });
+        await recordTurn(threadId, { question, answer, sources });
+      },
     });
+  }
+
+  async listThreads() {
+    return getAiDeps().threads.list(50);
+  }
+
+  // A saved chat as UI messages, or null if the thread is unknown.
+  async getThread(threadId) {
+    const thread = await getAiDeps().threads.get(threadId);
+    if (!thread) return null;
+    return {
+      threadId: thread.threadId,
+      title: thread.title,
+      updatedAt: thread.updatedAt,
+      messages: thread.turns.flatMap((turn, i) => turnToUIMessages(thread.threadId, turn, i)),
+    };
+  }
+
+  // Deletes the transcript and the agent's memory for the thread. True if the transcript existed.
+  async deleteThread(threadId) {
+    const deps = getAiDeps();
+    const existed = await deps.threads.delete(threadId);
+    try {
+      const checkpointer = await deps.checkpointer;
+      await checkpointer.deleteThread(threadId);
+    } catch (err) {
+      console.error('[ai] deleting agent memory failed:', err.message);
+    }
+    return existed;
   }
 
   async summarize(post) {

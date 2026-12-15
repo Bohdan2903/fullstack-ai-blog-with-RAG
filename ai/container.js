@@ -9,8 +9,9 @@ import { AtlasVectorStore } from './vectorStore.js';
 import { createIndexer } from './indexer.js';
 import { getConfig, CHUNK_COLLECTION } from './config.js';
 import { MongoPostsRepo } from './postsRepo.js';
+import { MongoThreadsRepo } from './threadsRepo.js';
 
-// Tests pass fakes: { chatModel(opts), languageModel, embeddings, vectorStore, checkpointer, posts, indexer }.
+// Tests pass fakes: { chatModel(opts), languageModel, embeddings, vectorStore, checkpointer, posts, threads, indexer }.
 // checkpointer may be a value or a promise.
 let overrides = {};
 let embeddingsSingleton;
@@ -71,6 +72,10 @@ export function getAiDeps() {
     },
     get posts() {
       return overrides.posts ?? new MongoPostsRepo();
+    },
+    get threads() {
+      // Chat transcripts for the UI (the agent's memory is the checkpointer).
+      return overrides.threads ?? new MongoThreadsRepo();
     },
     get indexer() {
       if (overrides.indexer) return overrides.indexer;

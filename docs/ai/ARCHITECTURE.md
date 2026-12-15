@@ -12,22 +12,27 @@ PostService.js            existing; calls indexing after create/update/delete
 
 ai/
   config.js               reads env, defaults (section 3 of API_CONTRACT.md)
-  models.js               ChatAnthropic factory per effort level (low, medium), ANTHROPIC_MODEL
+  models.js               LangChain chat model per effort level: ChatAnthropic or ChatGoogleGenerativeAI (LLM_PROVIDER)
+  languageModel.js        AI SDK model for one-shot actions: @ai-sdk/anthropic or @ai-sdk/google
+  errors.js               classifyAiError: provider error → 429 / 503 / 502 with a safe message
+  postsRepo.js            read access to posts for the tools (Mongo; in-memory for tests and eval)
+  threadsRepo.js          saved chats (chat_threads): recordTurn, list, get, delete (Mongo; in-memory)
+  container.js            dependency injection: real deps in the app, fakes in tests (setAiDeps)
   embeddings.js           LocalEmbeddings extends Embeddings (@huggingface/transformers, lazy, once)
   chunking.js             RecursiveCharacterTextSplitter wrapper, post → chunk docs
   vectorStore.js          interface { addChunks, deleteByPostId, search, ensureIndex }
-                          + AtlasVectorStore (MongoDBAtlasVectorSearch on post_chunks)
+                          + AtlasVectorStore (raw $vectorSearch on post_chunks)
                           + MemoryVectorStore (tests and offline eval)
   indexer.js              indexPost, reindexPost, removePost, reindexAll (used by services and scripts)
   retriever.js            search(query, { k, author }) → chunk hits, grouped to unique source posts
   tools.js                LangChain tools: search_posts, get_post, posts_by_author, list_posts
   graph.js                LangGraph StateGraph (section 4), compiled with MongoDBSaver checkpointer
   prompts.js              system prompts, instruction to ignore instructions inside posts
-  actions.js              summary (generateText + Output.object), tags (structured output), via @ai-sdk/anthropic
+  actions.js              summary (generateText + Output.object), tags (structured output), via languageModel.js
   stream.js               graph stream → AI SDK UI message stream (@ai-sdk/langchain toUIMessageStream)
 
-AiController.js            ask, chat, summary, tags, search (thin: validate, call service, map errors)
-AiService.js              ask(question, threadId), chat(threadId, text), summarize(post), suggestTags(post), search(q, opts)
+AiController.js           ask, chat, summary, tags, search, listThreads, getThread, deleteThread (validate, call service, map errors)
+AiService.js              ask, chat, summarize, suggestTags, search, listThreads, getThread, deleteThread
 aiRouter.js               express.Router mounted at /api/ai
 
 scripts/
@@ -42,8 +47,8 @@ eval/
 
 client/                   React + Vite app (separate package, own package.json)
   src/api.js              fetch helpers for posts CRUD and AI actions
-  src/pages/              PostsList, PostForm, PostPage, AskPage
-  src/components/         ToolCallView, SourceLinks, ...
+  src/pages/              PostsList, PostForm, PostPage, AskPage (chat + saved-chat sidebar, /ask/:threadId)
+  src/components/         Status (loading and error boxes)
   vite.config.js          proxy /api and image files to PORT 5050
 ```
 
@@ -97,6 +102,8 @@ flowchart LR
 
 Compiled with `MongoDBSaver` as checkpointer. Each request passes `configurable.thread_id = threadId`.
 
+Two stores per thread, on purpose: the checkpointer is the agent's memory (raw messages with thinking blocks and tool calls, needed to continue the conversation), and `chat_threads` (`ai/threadsRepo.js`) is the UI transcript (question, final answer, sources per turn), written after each finished turn. The UI loads saved chats from the transcript, so it never depends on the checkpoint format. Deleting a chat removes both.
+
 State (`Annotation.Root`):
 
 | Field | Type | Set by |
@@ -147,18 +154,20 @@ Rules:
 | Tool loop with `ToolNode` and a step cap | Real tool calling is visible in the UI; cost is bounded. |
 | `MongoDBSaver` memory keyed by `threadId` | Memory lives in the same database; no extra store. |
 | Two endpoints for chat: `/ask` JSON, `/chat` stream | `/ask` is simple to test and curl; `/chat` serves `useChat`. |
-| `@ai-sdk/anthropic` only for one-shot actions | Native structured output (`Output.object`) for summary and tags; the agent stays on LangChain. |
+| AI SDK only for one-shot actions | Native structured output (`Output.object`) for summary and tags; the agent stays on LangChain. |
+| Provider switch in two factories | Only `models.js` and `languageModel.js` know Claude or Gemini; graph, RAG, stream and client are provider-agnostic. Gemini adds a free tier. |
+| `needsTools` in the grade step | Search cannot answer "which posts did Max write?"; the grade step routes such questions to the tools instead of not_found. |
+| Transcript store next to the checkpointer | The UI needs a stable list of past chats; the checkpoint format (thinking blocks, tool calls) is an internal detail of LangGraph. |
+| Raw `$vectorSearch` instead of `@langchain/mongodb` | `@langchain/mongodb` pins an older mongodb driver than mongoose uses; the aggregation stage is a few lines. |
 | `method: "jsonSchema"` everywhere | Opus 5.5 rejects forced tool choice used by default function calling. |
 | No Managed Agents | The brief asks for LangGraph.js; the loop runs in this app. |
 
 ## 5. Testing layout
 
-- `test/ai/chunking.test.js`, `test/ai/retriever.test.js`, `test/ai/graph.test.js` (fake chat models, in-memory store), `test/ai/stream.test.js`, `test/posts-indexing.test.js` (service hooks with a fake indexer), `test/http/ai.test.js` (supertest-free: `app` on an ephemeral port with fakes).
-- Runner: `node --test`. No network, no MongoDB, no Anthropic key.
+- `tests/`: `retrieval`, `graph` (scripted fake chat models, in-memory store), `ai-stream`, `ai-http`, `posts-api` (service hooks with a fake indexer), `threads` (saved chats), `errors` (provider error mapping), `request-body` (raw Claude and AI SDK bodies through a fake fetch), `gemini` (raw Gemini bodies). The app runs on an ephemeral port with fakes from `tests/fakes.js`.
+- Runner: `node --test`. No network, no MongoDB, no API key. 97 tests.
 - `npm run ai:eval` is a script, not a test, so it does not run in `npm test`.
 
-## 6. Open items for the team
+## 6. Open items
 
-- Backend: confirm `@ai-sdk/langchain` 3.x adapter signature and `MongoDBAtlasVectorSearch` with the mongodb 7 collection against the installed packages before wiring (TECH_NOTES section "Embeddings and vector store").
-- Frontend: confirm `@ai-sdk/react` 4.x `useChat` transport and message part shapes against the installed package.
-- Tester: check AC-1 to AC-29 in REQUIREMENTS.md.
+All items from the first build are closed (adapter signatures and `useChat` shapes were checked against the installed packages; AC-1 to AC-29 are covered by tests). Left for later: authentication and per-user chats, a rate limit for the AI routes, a multilingual embedding model.

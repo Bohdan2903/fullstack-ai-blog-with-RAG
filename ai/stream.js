@@ -117,8 +117,13 @@ export function createChatUIStream({ graph, threadId, question, onDone }) {
         type: 'data-sources',
         data: { sources: sources.map(({ postId, title, author }) => ({ postId, title, author })) },
       });
+      // Saved before "finish", so a client that refreshes its chat list on finish sees this turn.
+      await onDone?.({
+        steps: values.steps ?? 0,
+        answer: values.answer ?? '',
+        sources: sources.map(({ postId, title, author }) => ({ postId, title, author })),
+      });
       writer.write({ type: 'finish' });
-      onDone?.({ steps: values.steps ?? 0 });
     },
     onError: (err) => {
       console.error('AI chat stream failed:', err?.message ?? err);
