@@ -18,6 +18,9 @@ export function createChatModel({ effort = 'medium', clientOptions } = {}) {
       model: cfg.model,
       apiKey: cfg.geminiApiKey || undefined,
       maxOutputTokens: cfg.maxTokens,
+      // Free-tier limits are per minute: retrying for minutes (LangChain's default is 6 retries)
+      // only makes the request hang. Fail fast and let the API answer 429.
+      maxRetries: 1,
     });
   }
   return new ChatAnthropic({
@@ -25,6 +28,7 @@ export function createChatModel({ effort = 'medium', clientOptions } = {}) {
     maxTokens: cfg.maxTokens,
     apiKey: cfg.anthropicApiKey || undefined,
     outputConfig: { effort },
+    maxRetries: 2,
     ...(clientOptions ? { clientOptions } : {}),
   });
 }

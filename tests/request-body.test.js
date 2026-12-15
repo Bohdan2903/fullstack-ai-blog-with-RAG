@@ -41,7 +41,7 @@ function recordingFetch(answers) {
     const props = body.output_config?.format?.schema?.properties ?? {};
     let reply;
     if ('query' in props) reply = message([text('{"query":"rag retrieval"}')]);
-    else if ('relevant' in props) reply = message([text('{"relevant":true}')]);
+    else if ('relevant' in props) reply = message([text('{"relevant":true,"needsTools":false}')]);
     else if ('summary' in props) reply = message([text('{"summary":"A short summary."}')]);
     else if ('tags' in props) reply = message([text('{"tags":["rag","Машинное обучение","node.js"]}')]);
     else {
@@ -105,11 +105,11 @@ describe('Anthropic request bodies (LangGraph agent through ChatAnthropic)', () 
     const result = await graph.invoke(turnInput('What is RAG?'), { configurable: { thread_id: 't-valid' } });
 
     assert.match(result.answer, /RAG/);
-    assert.equal(calls.length, 3, 'rewrite + grade + answer');
+    assert.equal(calls.length, 2, 'grade + answer (the first message needs no rewrite)');
     for (const { body } of calls) assertOpus55Body(body);
 
     const structured = calls.filter((c) => c.body.output_config?.format);
-    assert.equal(structured.length, 2, 'rewrite and grade use structured output');
+    assert.equal(structured.length, 1, 'grade uses structured output');
     for (const { body } of structured) {
       assert.equal(body.output_config.format.type, 'json_schema');
       assert.equal(body.tool_choice, undefined);
@@ -128,6 +128,9 @@ describe('Anthropic request bodies (LangGraph agent through ChatAnthropic)', () 
     await graph.invoke(turnInput('What is RAG?'), config);
     await graph.invoke(turnInput('How does it work?'), config);
 
+    const rewrites = calls.filter((c) => 'query' in (c.body.output_config?.format?.schema?.properties ?? {}));
+    assert.equal(rewrites.length, 1, 'only the follow-up is rewritten');
+    assertOpus55Body(rewrites[0].body);
     const answers = calls.filter((c) => !c.body.output_config?.format).map((c) => c.body);
     assert.equal(answers.length, 2);
     const [first, second] = answers;

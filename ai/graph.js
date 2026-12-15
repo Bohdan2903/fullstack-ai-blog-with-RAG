@@ -16,7 +16,9 @@ import {
 // LangGraph agent (docs/ai/ARCHITECTURE.md section 3).
 //   START -> rewrite -> retrieve -> grade -> agent <-> tools (ToolNode) -> END
 //                                       \-> not_found -> END
-// Per-turn fields (question, searchQuery, hits, sources, steps, answer, relevant, limited) are plain
+// grade goes to agent when the excerpts are relevant, or when only the tools can answer
+// (questions about authors, post lists, a post by title); otherwise straight to not_found.
+// Per-turn fields (question, searchQuery, hits, sources, steps, answer, relevant, needsTools, limited) are plain
 // last-value channels. The caller resets them on every invoke, because the checkpointer would
 // otherwise carry the previous turn's values into the next one. Only `messages` accumulates.
 
@@ -27,13 +29,16 @@ const GraphState = Annotation.Root({
   hits: Annotation({ default: () => [] }),
   sources: Annotation({ default: () => [] }),
   relevant: Annotation({ default: () => false }),
+  needsTools: Annotation({ default: () => false }),
   steps: Annotation({ default: () => 0 }),
   limited: Annotation({ default: () => false }),
   answer: Annotation({ default: () => '' }),
 });
 
 const RewriteSchema = z.object({ query: z.string().min(1).max(500) });
-const GradeSchema = z.object({ relevant: z.boolean() });
+// relevant: the excerpts help. needsTools: the excerpts do not help, but the question is about the
+// blog itself (an author, a list of posts, a post by title), which the tools can answer.
+const GradeSchema = z.object({ relevant: z.boolean(), needsTools: z.boolean() });
 
 // Input for one turn. Pass it to graph.invoke or graph.stream on every call.
 export function turnInput(question) {
@@ -44,6 +49,7 @@ export function turnInput(question) {
     hits: [],
     sources: [],
     relevant: false,
+    needsTools: false,
     steps: 0,
     limited: false,
     answer: '',
@@ -94,6 +100,12 @@ export function createAgentGraph({ deps }) {
   async function rewrite(state) {
     emit('rewrite', 'running');
     const previous = state.messages.slice(0, -1).slice(-2).map(textOf).filter(Boolean).join('\n');
+    // The first message of a thread is already self-contained: search with it as is and save a
+    // model call. Rewriting only matters for follow-ups like "and what about the chunk size?".
+    if (!previous) {
+      emit('rewrite', 'done');
+      return { searchQuery: state.question };
+    }
     const model = deps.chatModel({ effort: 'low' }).withStructuredOutput(RewriteSchema, { method: 'jsonSchema' });
     const result = await model.invoke([
       new SystemMessage(REWRITE_PROMPT),
@@ -115,17 +127,18 @@ export function createAgentGraph({ deps }) {
 
   async function grade(state) {
     emit('grade', 'running');
-    if (state.hits.length === 0) {
-      emit('grade', 'done');
-      return { relevant: false };
-    }
+    // Graded even with no hits: a question about an author or the list of posts can still be
+    // answered by the tools (and an empty or missing vector index returns no hits at all).
     const model = deps.chatModel({ effort: 'low' }).withStructuredOutput(GradeSchema, { method: 'jsonSchema' });
     const result = await model.invoke([
       new SystemMessage(GRADE_PROMPT),
-      new HumanMessage(`Question: ${state.question}\n\nExcerpts:\n${formatHits(state.hits)}`),
+      new HumanMessage(`Question: ${state.question}\n\nExcerpts:\n${formatHits(state.hits) || '(none)'}`),
     ]);
     emit('grade', 'done');
-    return { relevant: Boolean(result?.relevant) };
+    const relevant = Boolean(result?.relevant);
+    if (relevant) return { relevant, needsTools: false };
+    // Unrelated excerpts are dropped, so the agent works from tool results only and never cites them.
+    return { relevant, needsTools: Boolean(result?.needsTools), hits: [], sources: [] };
   }
 
   async function notFound() {
@@ -186,7 +199,7 @@ export function createAgentGraph({ deps }) {
     return { messages, sources, steps: state.steps + 1 };
   }
 
-  const routeAfterGrade = (state) => (state.relevant ? 'agent' : 'not_found');
+  const routeAfterGrade = (state) => (state.relevant || state.needsTools ? 'agent' : 'not_found');
   const routeAfterAgent = (state) => {
     const last = state.messages.at(-1);
     // After the step limit the answer is final even if the model still asks for a tool.

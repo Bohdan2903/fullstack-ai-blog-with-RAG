@@ -20,7 +20,7 @@ export function getConfig() {
   const anthropicApiKey = process.env.ANTHROPIC_API_KEY || '';
   const geminiApiKey = process.env.GEMINI_API_KEY || '';
   const anthropicModel = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
-  const geminiModel = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+  const geminiModel = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
   return {
     provider: llmProvider,
     anthropicApiKey,

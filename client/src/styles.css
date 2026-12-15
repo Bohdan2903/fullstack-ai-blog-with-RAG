@@ -85,6 +85,11 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 .tool-name { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
 .tool-body pre { background: #0f172a; color: #e2e8f0; padding: 0.5rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; }
 .error-text { color: #fca5a5; }
-.sources ol { margin: 0.25rem 0 0 1.2rem; padding: 0; }
+.sources ul { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.sources li { margin: 0.15rem 0; }
+.cite-n { font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 0.25rem; }
+.sources .cited .cite-n { color: inherit; font-weight: 600; }
+.sources .retrieved { margin-top: 0.35rem; opacity: 0.7; }
+.sources .retrieved summary { cursor: pointer; }
 .chat-input { display: flex; gap: 0.5rem; align-items: flex-end; }
 .chat-input textarea { flex: 1; resize: vertical; }

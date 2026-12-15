@@ -16,7 +16,13 @@ export class MongoPostsRepo {
   }
 
   async listByAuthor(author, limit = 10) {
-    const docs = await Post.find({ author }).sort({ _id: -1 }).limit(limit).lean();
+    // Case-insensitive exact match ("anna" finds "Anna"); a collation, not a regex, so the input
+    // is never interpreted as a pattern.
+    const docs = await Post.find({ author })
+      .collation({ locale: 'en', strength: 2 })
+      .sort({ _id: -1 })
+      .limit(limit)
+      .lean();
     return docs.map(plain);
   }
 
@@ -36,7 +42,8 @@ export class MemoryPostsRepo {
   }
 
   async listByAuthor(author, limit = 10) {
-    return this.posts.filter((p) => p.author === author).slice(0, limit);
+    const wanted = author.toLowerCase();
+    return this.posts.filter((p) => p.author.toLowerCase() === wanted).slice(0, limit);
   }
 
   async latest(limit = 10) {

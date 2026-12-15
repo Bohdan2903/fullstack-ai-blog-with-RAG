@@ -4,8 +4,15 @@ import { toUIMessageStream } from '@ai-sdk/langchain';
 import { turnInput, keepValidCitations } from './graph.js';
 import { limitNote } from './prompts.js';
 import { getConfig } from './config.js';
+import { classifyAiError } from './errors.js';
 
 const GENERIC_ERROR = 'The answer could not be generated.';
+
+// Rate-limit and overload errors get a specific hint; anything else stays generic.
+function safeErrorText(err) {
+  const { status, message } = classifyAiError(err);
+  return status === 502 ? GENERIC_ERROR : message;
+}
 
 // Only the answer node's model tokens are shown as they are generated. The rewrite and grade calls
 // use structured output, and their JSON must not leak into the chat. The sources in each state
@@ -78,9 +85,9 @@ export function createChatUIStream({ graph, threadId, question, onDone }) {
           }
           writer.write(value);
         } else if (value?.type === 'error') {
-          // The adapter puts the raw upstream message in errorText. Log it, send the generic text.
+          // The adapter puts the raw upstream message in errorText. Log it, send a safe text.
           console.error('AI chat stream failed:', value.errorText);
-          writer.write({ type: 'error', errorText: GENERIC_ERROR });
+          writer.write({ type: 'error', errorText: safeErrorText(value.errorText) });
         } else {
           writer.write(value);
         }
@@ -115,7 +122,7 @@ export function createChatUIStream({ graph, threadId, question, onDone }) {
     },
     onError: (err) => {
       console.error('AI chat stream failed:', err?.message ?? err);
-      return GENERIC_ERROR;
+      return safeErrorText(err);
     },
   });
 }

@@ -41,7 +41,7 @@ function recordingFetch(answers = []) {
     const props = schema?.properties ?? {};
     let parts;
     if ('query' in props) parts = [{ text: '{"query":"rag retrieval"}' }];
-    else if ('relevant' in props) parts = [{ text: '{"relevant":true}' }];
+    else if ('relevant' in props) parts = [{ text: '{"relevant":true,"needsTools":false}' }];
     else if ('summary' in props) parts = [{ text: '{"summary":"A short summary."}' }];
     else if ('tags' in props) parts = [{ text: '{"tags":["rag","search","llm"]}' }];
     else {
@@ -72,11 +72,11 @@ describe('provider selection', () => {
     restoreEnv = baseEnv({ LLM_PROVIDER: 'gemini', ANTHROPIC_API_KEY: undefined, GEMINI_API_KEY: 'g-key' });
     const cfg = getConfig();
     assert.equal(cfg.provider, 'gemini');
-    assert.equal(cfg.model, 'gemini-flash-latest');
+    assert.equal(cfg.model, 'gemini-flash-lite-latest');
     assert.equal(isAiConfigured(), true);
     const model = createChatModel({ effort: 'low' });
     assert.ok(model instanceof ChatGoogleGenerativeAI);
-    assert.equal(model.model, 'gemini-flash-latest');
+    assert.equal(model.model, 'gemini-flash-lite-latest');
     assert.equal(createLanguageModel().provider.split('.')[0], 'google');
   });
 
@@ -119,12 +119,12 @@ describe('Gemini request bodies (LangGraph agent through ChatGoogleGenerativeAI)
     const { result, calls } = await runGraph([[{ text: 'RAG mixes search and an LLM [1].' }]]);
 
     assert.equal(result.answer, 'RAG mixes search and an LLM [1].');
-    assert.equal(calls.length, 3, 'rewrite + grade + answer');
-    for (const { url } of calls) assert.match(url, /models\/gemini-flash-latest:generateContent/);
+    assert.equal(calls.length, 2, 'grade + answer (the first message needs no rewrite)');
+    for (const { url } of calls) assert.match(url, /models\/gemini-flash-lite-latest:generateContent/);
     const structured = calls.filter((c) => c.body.generationConfig?.responseSchema);
-    assert.equal(structured.length, 2);
+    assert.equal(structured.length, 1);
     for (const { body } of structured) assert.equal(body.generationConfig.responseMimeType, 'application/json');
-    const answer = calls[2].body;
+    const answer = calls[1].body;
     assert.ok(answer.tools?.[0]?.functionDeclarations?.length >= 1, 'tools are declared');
     assert.notEqual(answer.toolConfig?.functionCallingConfig?.mode, 'ANY');
   });
@@ -157,7 +157,7 @@ describe('Gemini request bodies (LangGraph agent through ChatGoogleGenerativeAI)
 });
 
 describe('Gemini request bodies (AI SDK one-shot actions)', () => {
-  const languageModel = (fetch) => createGoogleGenerativeAI({ apiKey: 'g-key', fetch })('gemini-flash-latest');
+  const languageModel = (fetch) => createGoogleGenerativeAI({ apiKey: 'g-key', fetch })('gemini-flash-lite-latest');
 
   test('summary and tags use native JSON output', async () => {
     const { fetch, calls } = recordingFetch();
@@ -167,7 +167,7 @@ describe('Gemini request bodies (AI SDK one-shot actions)', () => {
     assert.equal(summary, 'A short summary.');
     assert.deepEqual(tags, ['rag', 'search', 'llm']);
     for (const { body, url } of calls) {
-      assert.match(url, /gemini-flash-latest:generateContent/);
+      assert.match(url, /gemini-flash-lite-latest:generateContent/);
       assert.equal(body.generationConfig.responseMimeType, 'application/json');
       assert.equal(body.tools, undefined, 'no tool is used to get JSON back');
     }

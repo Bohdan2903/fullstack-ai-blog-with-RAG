@@ -154,12 +154,12 @@ export function scriptedChat(respond) {
 }
 
 // Common script: rewrite returns the question, grade returns `relevant`, and answers come from a queue.
-export function standardScript({ relevant = true, answers = [] } = {}) {
+export function standardScript({ relevant = true, needsTools = false, answers = [] } = {}) {
   const queue = [...answers];
   return (call) => {
     if (call.kind === 'structured') {
       if (call.keys.includes('query')) return { query: lastLine(call.messages) };
-      if (call.keys.includes('relevant')) return { relevant };
+      if (call.keys.includes('relevant')) return { relevant, needsTools };
       throw new Error(`unexpected structured call: ${call.keys}`);
     }
     if (queue.length === 0) return { text: 'Default answer.' };

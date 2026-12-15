@@ -50,8 +50,60 @@ describe('AC-8 not relevant path', () => {
     await run(graph, 'Tungsten?');
     const grade = chat.of('structured').find((c) => c.keys.includes('relevant'));
     assert.equal(grade.effort, 'low');
-    const rewrite = chat.of('structured').find((c) => c.keys.includes('query'));
-    assert.equal(rewrite.effort, 'low');
+  });
+
+  test('the first message is searched as is; a follow-up is rewritten with low effort', async () => {
+    const { graph, chat } = await graphWith(standardScript({ relevant: false }));
+    await run(graph, 'Tungsten?');
+    const rewritesAfterFirst = chat.of('structured').filter((c) => c.keys.includes('query'));
+    assert.equal(rewritesAfterFirst.length, 0, 'no rewrite call without history');
+
+    await run(graph, 'And its melting point?');
+    const rewrites = chat.of('structured').filter((c) => c.keys.includes('query'));
+    assert.equal(rewrites.length, 1);
+    assert.equal(rewrites[0].effort, 'low');
+  });
+});
+
+describe('author and list questions reach the tools', () => {
+  test('excerpts not relevant but needsTools: the agent calls posts_by_author and cites it', async () => {
+    const script = standardScript({
+      relevant: false,
+      needsTools: true,
+      answers: [
+        { toolCalls: [{ name: 'posts_by_author', args: { author: 'ann' }, id: 'call_author' }] },
+        { text: 'Ann wrote Cats and Rust [1][2].' },
+      ],
+    });
+    const { graph, chat } = await graphWith(script);
+    const state = await run(graph, 'Which posts did Ann write?');
+
+    const answerCalls = chat.of('answer');
+    assert.equal(answerCalls.length, 2, 'agent runs, calls the tool, then answers');
+    assert.equal(answerCalls[0].toolsBound, true);
+    const toolMsg = state.messages.find((m) => m.name === 'posts_by_author');
+    assert.match(toolMsg.content, /Cats/);
+    assert.match(toolMsg.content, /Rust/, 'author match is case-insensitive');
+    assert.deepEqual(state.sources.map((s) => s.title).sort(), ['Cats', 'Rust']);
+    assert.equal(state.answer, 'Ann wrote Cats and Rust [1][2].');
+  });
+
+  test('irrelevant excerpts are dropped on the tools path, so they cannot be cited', async () => {
+    const script = standardScript({ relevant: false, needsTools: true, answers: [{ text: 'No idea.' }] });
+    const { graph, chat } = await graphWith(script);
+    await run(graph, 'How many posts are there?');
+
+    const system = chat.of('answer')[0].messages[0].content;
+    assert.match(system, /Retrieved excerpts:\n\(none\)/);
+  });
+
+  test('a question with no hits is still graded (a missing index must not block the tools)', async () => {
+    const script = standardScript({ relevant: false, needsTools: false });
+    const { graph, chat } = await graphWith(script, []);
+    const state = await run(graph, 'Which posts did Ann write?');
+
+    assert.equal(chat.of('structured').filter((c) => c.keys.includes('relevant')).length, 1);
+    assert.equal(state.answer, NOT_FOUND_ANSWER);
   });
 });
 

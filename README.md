@@ -8,7 +8,7 @@ A blog-posts REST API built with **Node.js**, **Express 5** and **MongoDB Atlas 
 - **One-shot AI actions**: post summary and suggested tags
 - **Offline RAG evaluation**: hit rate at k and MRR, plus an optional answer-quality judge
 
-LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-latest`, has a free tier). Embeddings run locally (`Xenova/all-MiniLM-L6-v2`), so indexing needs no API key at all.
+LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-lite-latest`, has a free tier). Embeddings run locally (`Xenova/all-MiniLM-L6-v2`), so indexing needs no API key at all.
 
 ## Summary
 
@@ -111,7 +111,7 @@ Run `npm run ai:eval` with each provider to compare answer quality on the same c
 | `ANTHROPIC_API_KEY` | with `anthropic` | - | Anthropic API key. Without the selected provider's key the AI routes return `503` |
 | `ANTHROPIC_MODEL` | no | `claude-opus-5-5` | Claude model |
 | `GEMINI_API_KEY` | with `gemini` | - | Google AI Studio key |
-| `GEMINI_MODEL` | no | `gemini-flash-latest` | Gemini model (an alias for the newest Flash model) |
+| `GEMINI_MODEL` | no | `gemini-flash-lite-latest` | Gemini model (an alias for the newest Flash-Lite model; it answered when the Flash model was overloaded on the free tier) |
 | `AI_MAX_TOKENS` | no | `16000` | Max output tokens per model call (Claude's thinking counts toward it) |
 | `AI_MAX_STEPS` | no | `4` | Max tool rounds in the agent |
 | `RAG_TOP_K` | no | `4` | Posts retrieved per question |
@@ -192,6 +192,10 @@ curl -X POST http://localhost:5050/api/ai/posts/<post id>/tags
 # semantic search
 curl "http://localhost:5050/api/ai/search?q=vector%20index%20dimensions&limit=3"
 ```
+
+## Demo
+
+`docs/DEMO.md` has six demo posts (`docs/demo/posts.json`) and a click-through script: questions with known answers that show retrieval, memory, tool calls, the not-found path, prompt-injection resistance and index sync.
 
 ## Evaluation
 

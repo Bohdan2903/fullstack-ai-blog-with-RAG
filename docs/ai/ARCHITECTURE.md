@@ -105,7 +105,8 @@ State (`Annotation.Root`):
 | `question` | string | input (last user text) |
 | `searchQuery` | string | rewrite |
 | `hits` | chunk hits from the retriever | retrieve |
-| `relevant` | boolean | grade |
+| `relevant` | boolean: the excerpts help | grade |
+| `needsTools` | boolean: excerpts do not help, but the tools can answer (author, list of posts, post by title) | grade |
 | `sources` | `{ postId, title, author }[]`, deduplicated, merged by postId | retrieve, tools |
 | `steps` | number, tool rounds so far | agent |
 | `answer` | string | agent (final) or not_found |
@@ -114,11 +115,12 @@ Nodes and edges:
 
 ```mermaid
 flowchart TD
-  S([START]) --> RW[rewrite<br/>effort low, structured: standalone query]
+  S([START]) --> RW[rewrite<br/>effort low, structured: standalone query<br/>skipped on the first message of a thread]
   RW --> RT[retrieve<br/>retriever.search, top k]
-  RT --> GR[grade<br/>effort low, structured: relevant true/false]
+  RT --> GR[grade<br/>effort low, structured: relevant, needsTools]
   GR -->|relevant| AG[agent<br/>effort medium, bindTools 4 tools, context in system prompt]
-  GR -->|not relevant| NF[not_found<br/>fixed answer, no model call]
+  GR -->|needsTools: excerpts dropped| AG
+  GR -->|neither| NF[not_found<br/>fixed answer, no model call]
   AG -->|tool_calls and steps < AI_MAX_STEPS| TN[tools<br/>ToolNode]
   TN --> AG
   AG -->|no tool_calls or steps at limit| E([END])
@@ -126,9 +128,10 @@ flowchart TD
 ```
 
 Rules:
-- `rewrite`, `grade` use `ChatAnthropic` with `outputConfig.effort: "low"` and `withStructuredOutput(schema, { method: "jsonSchema" })`.
+- `rewrite` runs only for follow-ups (a first message is searched as is). `grade` always runs, even with no hits, so a question about an author still reaches the tools when the vector index returns nothing.
+- `rewrite`, `grade` use the chat model (`ChatAnthropic` or `ChatGoogleGenerativeAI`) with `outputConfig.effort: "low"` and `withStructuredOutput(schema, { method: "jsonSchema" })`.
 - `agent` uses `outputConfig.effort: "medium"` and `bindTools(tools)` with the default tool choice. It never sets `thinking`, `temperature`, or `tool_choice`.
-- `agent` at the step limit calls the model once more without tools so it can write an answer from what it has, and the answer includes a note that the search was limited.
+- `agent` at the step limit calls the model once more with the tools still defined but `tool_choice: "none"` (the history holds tool calls, which the API rejects without tools), so it writes an answer from what it has; the answer includes a note that the search was limited.
 - Citations: the system prompt lists sources as `[1] title (author)`. The model cites with `[n]`. The `agent` node drops sources not read by a tool or retrieval (checked in a unit test, AC-10).
 - Grade and tools output are truncated to 2000 characters per post.
 - `stream.js` subscribes to the graph with `streamMode` covering messages and updates. It maps node names to `data-step` chunks, model text to text deltas, tool calls and results to tool chunks, and writes `data-sources` at the end.

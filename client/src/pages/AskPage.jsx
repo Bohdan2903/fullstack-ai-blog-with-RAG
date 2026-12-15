@@ -137,6 +137,10 @@ function Message({ message }) {
     );
   }
 
+  // Citation numbers used in the answer text, e.g. "[2]" -> 2.
+  const answerText = message.parts.filter((p) => p.type === 'text').map((p) => p.text).join(' ');
+  const cited = new Set([...answerText.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+
   return (
     <div className="bubble assistant">
       {message.parts.map((part, i) => {
@@ -147,7 +151,7 @@ function Message({ message }) {
           return <ToolCall key={part.toolCallId || i} part={part} />;
         }
         if (part.type === 'data-sources') {
-          return <Sources key={i} sources={part.data?.sources ?? []} />;
+          return <Sources key={i} sources={part.data?.sources ?? []} cited={cited} />;
         }
         return null;
       })}
@@ -180,20 +184,46 @@ function ToolCall({ part }) {
   );
 }
 
-function Sources({ sources }) {
+// Sources keep their citation numbers ([1] is the first source). Cited ones come first, labeled
+// with their number; the other retrieved posts are listed below, muted.
+function Sources({ sources, cited }) {
   if (sources.length === 0) return null;
-  // Deduplicate by post; the order is the citation order ([1] is the first one).
-  const unique = sources.filter((s, i) => sources.findIndex((x) => x.postId === s.postId) === i);
+  const numbered = sources.map((s, i) => ({ ...s, n: i + 1 }));
+  const used = numbered.filter((s) => cited.has(s.n));
+  const other = numbered.filter((s) => !cited.has(s.n));
+  const link = (s) => (
+    <>
+      <Link to={`/posts/${s.postId}`}>{s.title}</Link> <span className="meta">by {s.author}</span>
+    </>
+  );
   return (
     <div className="sources">
-      <div className="meta">Sources</div>
-      <ol>
-        {unique.map((s) => (
-          <li key={s.postId}>
-            <Link to={`/posts/${s.postId}`}>{s.title}</Link> <span className="meta">by {s.author}</span>
-          </li>
-        ))}
-      </ol>
+      {used.length > 0 && (
+        <>
+          <div className="meta">Sources</div>
+          <ul className="cited">
+            {used.map((s) => (
+              <li key={s.postId}>
+                <span className="cite-n">[{s.n}]</span> {link(s)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {other.length > 0 && (
+        <details className="retrieved">
+          <summary className="meta">
+            {used.length > 0 ? 'Also retrieved' : 'Retrieved'} ({other.length})
+          </summary>
+          <ul>
+            {other.map((s) => (
+              <li key={s.postId}>
+                <span className="cite-n">[{s.n}]</span> {link(s)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

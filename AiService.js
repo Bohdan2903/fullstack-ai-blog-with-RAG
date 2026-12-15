@@ -5,17 +5,22 @@ import { createChatUIStream } from './ai/stream.js';
 import { summarizePost, suggestTags } from './ai/actions.js';
 import { createRetriever } from './ai/retriever.js';
 import { getConfig } from './ai/config.js';
+import { classifyAiError } from './ai/errors.js';
 
-// Error from the model or an upstream provider. The controller maps it to 502.
+// Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502.
 export class UpstreamError extends Error {
-  constructor(message, cause) {
+  constructor(message, cause, status = 502) {
     super(message, { cause });
     this.name = 'UpstreamError';
-    this.status = 502;
+    this.status = status;
   }
 }
 
-const upstream = (err) => (err instanceof UpstreamError ? err : new UpstreamError('AI model request failed', err));
+const upstream = (err) => {
+  if (err instanceof UpstreamError) return err;
+  const { status, message } = classifyAiError(err);
+  return new UpstreamError(message, err, status);
+};
 
 // One log line per AI request: route, thread, steps and duration. No post content, no key.
 function logAi(route, { threadId, steps, startedAt }) {

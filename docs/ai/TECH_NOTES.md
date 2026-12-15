@@ -42,7 +42,7 @@ Frontend (`client/`): React + Vite + `@ai-sdk/react` **4.x** (it pairs with `ai`
 
 Added after the first build so the project runs on a free tier.
 - Packages: `@langchain/google-genai` 2.3.x (`ChatGoogleGenerativeAI`) and `@ai-sdk/google` 4.x (pairs with `ai` 7).
-- Env: `GEMINI_API_KEY` (passed explicitly to both clients), `GEMINI_MODEL` (default `gemini-flash-latest`).
+- Env: `GEMINI_API_KEY` (passed explicitly to both clients), `GEMINI_MODEL` (default `gemini-flash-lite-latest`).
 - `withStructuredOutput(schema, { method: 'jsonSchema' })` maps to `responseSchema` on Gemini, so the graph code is shared.
 - `bindTools(tools, { tool_choice: 'none' })` maps to function calling mode `NONE` (used at the step limit).
 - `effort` is Anthropic-only and is not passed to Gemini.

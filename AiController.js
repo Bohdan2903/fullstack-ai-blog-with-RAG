@@ -7,7 +7,8 @@ const OBJECT_ID = /^[a-f\d]{24}$/i;
 
 function handleError(res, err) {
   if (err instanceof UpstreamError) {
-    return res.status(502).json({ message: err.message });
+    if (err.status !== 502) console.error('AI provider error:', err.cause?.message ?? err.message);
+    return res.status(err.status).json({ message: err.message });
   }
   console.error(err);
   return res.status(500).json({ message: 'Internal server error' });
