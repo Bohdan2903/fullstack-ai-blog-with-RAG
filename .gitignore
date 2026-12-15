@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment variables (contain DB credentials)
+.env
+.env.*
+!.env.example
+
+# Uploaded files (keep the folder itself)
+static/*
+!static/.gitkeep
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
