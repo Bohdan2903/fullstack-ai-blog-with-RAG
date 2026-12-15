@@ -97,7 +97,12 @@ export default function PostForm() {
         </label>
         <label>
           Picture {isEdit && currentPicture && !file && <span className="meta">(leave empty to keep the current one)</span>}
-          <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+          <span className="meta">PNG, JPEG, GIF, WebP or AVIF, up to 5 MB</span>
         </label>
         {shownPicture && <img className="preview" src={shownPicture} alt="" />}
 

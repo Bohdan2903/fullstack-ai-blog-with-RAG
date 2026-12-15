@@ -18,6 +18,17 @@ function handleError(res, err) {
 
 const badRequest = (res, message) => res.status(400).json({ message });
 
+// Aborts when the client goes away before the response is complete (closed tab, Stop button), so
+// the graph makes no more model calls. Listens on `res`, not `req`: the request emits "close" as
+// soon as its body has been read.
+function abortOnClose(res) {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableFinished) controller.abort();
+  });
+  return controller.signal;
+}
+
 // Text of the last user message. The server uses only this; earlier turns come from thread memory.
 function lastUserText(messages) {
   if (!Array.isArray(messages)) return '';
@@ -45,7 +56,7 @@ class AiController {
       if (threadId !== undefined && (typeof threadId !== 'string' || !THREAD_ID.test(threadId))) {
         return badRequest(res, 'threadId must be 1 to 100 letters, digits, - or _');
       }
-      const result = await AiService.ask(question, threadId);
+      const result = await AiService.ask(question, threadId, { signal: abortOnClose(res) });
       return res.json(result);
     } catch (err) {
       return handleError(res, err);
@@ -62,7 +73,7 @@ class AiController {
       if (question.length < 1 || question.length > 1000) {
         return badRequest(res, 'a user message with 1 to 1000 characters is required');
       }
-      const stream = await AiService.chat(threadId, question);
+      const stream = await AiService.chat(threadId, question, { signal: abortOnClose(res) });
       pipeUIMessageStreamToResponse({ response: res, stream });
       return undefined;
     } catch (err) {

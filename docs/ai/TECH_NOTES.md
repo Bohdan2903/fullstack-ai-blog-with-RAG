@@ -51,7 +51,7 @@ Added after the first build so the project runs on a free tier.
 
 ## Embeddings and vector store
 
-- Claude has no embeddings endpoint. Default: local embeddings with `@huggingface/transformers`, model `Xenova/all-MiniLM-L6-v2` (384 dimensions, mean pooling + normalize). Write a small class that extends `Embeddings` from `@langchain/core/embeddings` (`embedDocuments`, `embedQuery`). The model is downloaded on first use (~25 MB); load it lazily, once.
+- Claude has no embeddings endpoint. Default: local embeddings with `@huggingface/transformers`, model `Xenova/all-MiniLM-L6-v2` (384 dimensions, mean pooling + normalize). Write a small class that extends `Embeddings` from `@langchain/core/embeddings` (`embedDocuments`, `embedQuery`). The model is downloaded on first use (~25 MB) and loaded once per process; `index.js` warms it up in the background at server start, so the first write or search does not wait.
 - Vector store: MongoDB Atlas Vector Search (the project's cluster is Atlas: `mongodb+srv://…mongodb.net`). Separate collection, e.g. `post_chunks`, with metadata `{ postId, title, author }`.
 - The `vectorSearch` index `numDimensions` **must equal** the embedding size (384), or queries silently return nothing. Add `postId` and `author` as `filter` fields. Index creation is a script (`npm run ai:create-index`), not code that runs at server start. Atlas builds indexes asynchronously; the script polls until queryable.
 - `@langchain/mongodb` was dropped: it bundles the mongodb **6** driver while the project uses 7. `ai/vectorStore.js` runs a raw `$vectorSearch` aggregation on the project's own connection instead, behind a small interface with an in-memory implementation for tests.
@@ -60,6 +60,11 @@ Added after the first build so the project runs on a free tier.
 ## Agent harness
 
 The user asked for LangGraph, so the agent loop is hosted in this app (Messages API through `ChatAnthropic`), not Managed Agents.
+
+- The checkpointer keeps a thread's full history, but the answer model gets only the last `AI_HISTORY_TURNS` user turns (`recentHistory` in `ai/graph.js`). The cut is at a user message, so a `tool_use` is never separated from its `tool_result`.
+- An aborted or failed turn can leave an `AIMessage` with tool calls and no results in the checkpoint; the API rejects such a history. `recentHistory` drops those calls (and results without a call) before each answer call, and also a question that never got an answer (two user messages in a row), so the model's view matches the saved transcript.
+- `/chat` and `/ask` pass an `AbortSignal` to the graph, aborted on `res` "close" before the response finishes (not `req` "close", which fires once the body is read).
+- `/ask` without a `threadId` compiles the graph without a checkpointer, so one-off questions store nothing.
 
 ## Environment constraints for the agents
 

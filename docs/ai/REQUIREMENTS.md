@@ -164,7 +164,7 @@ Acceptance
 - AC-32 A provider `429` or `503` reaches the client as the same status with the fixed message.
 - AC-33 A streamed turn appears in `GET /api/ai/threads`, loads back in order with its sources, and `DELETE` removes both the transcript and the checkpoints.
 
-All of these are covered by the offline suite (97 tests).
+All of these are covered by the offline suite (123 tests).
 
 ## 8. Open questions
 

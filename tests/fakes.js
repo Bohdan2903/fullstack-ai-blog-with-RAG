@@ -13,6 +13,7 @@ import { MemoryVectorStore } from '../ai/vectorStore.js';
 import { MemoryPostsRepo } from '../ai/postsRepo.js';
 import { MemoryThreadsRepo } from '../ai/threadsRepo.js';
 import { createIndexer } from '../ai/indexer.js';
+import { resetRateLimits } from '../rateLimit.js';
 
 // Never let an unmocked Mongo call hang for 10 seconds: fail at once.
 mongoose.set('bufferCommands', false);
@@ -28,6 +29,8 @@ const AI_ENV_KEYS = [
   'AI_MAX_TOKENS',
   'AI_CHUNK_SIZE',
   'AI_CHUNK_OVERLAP',
+  'AI_HISTORY_TURNS',
+  'AI_RATE_LIMIT_PER_MINUTE',
 ];
 
 // Sets env values (undefined removes a key) and returns a function that restores the previous state.
@@ -130,6 +133,20 @@ class ScriptedChatModel extends BaseChatModel {
 
   async *_streamResponseChunks(messages) {
     const reply = (await this.answerReply(messages)) ?? {};
+    if (reply.toolCalls?.length) {
+      const toolCallChunks = reply.toolCalls.map((c, i) => ({
+        name: c.name,
+        args: JSON.stringify(c.args ?? {}),
+        id: c.id ?? `call_${i}`,
+        index: i,
+        type: 'tool_call_chunk',
+      }));
+      yield new ChatGenerationChunk({
+        text: reply.text ?? '',
+        message: new AIMessageChunk({ content: reply.text ?? '', tool_call_chunks: toolCallChunks }),
+      });
+      return;
+    }
     // `chunks` lets a test control token boundaries (e.g. a [n] marker split across tokens).
     const pieces = reply.chunks ?? (reply.text ?? '').split(/(?<=\s)/);
     for (const piece of pieces) {
@@ -214,6 +231,7 @@ export async function memoryWorld(posts = []) {
 // Chat transcripts default to an in-memory repo, so no test touches MongoDB by accident.
 export async function startApp(deps = {}) {
   setAiDeps({ threads: new MemoryThreadsRepo(), ...deps });
+  resetRateLimits();
   const server = createApp().listen(0);
   await once(server, 'listening');
   const { port } = server.address();

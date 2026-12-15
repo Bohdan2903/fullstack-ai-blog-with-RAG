@@ -74,6 +74,35 @@ export function keepValidCitations(text, sourceCount) {
   });
 }
 
+// Drops AI messages whose tool calls never got a result, and tool results without their call. A turn
+// that was aborted or failed between `agent` and `tools`, or that ended at the step limit with a
+// call still open, leaves such a message in the checkpoint, and the API rejects the whole history.
+function dropUnansweredToolCalls(messages) {
+  const answered = new Set(messages.filter((m) => m?.type === 'tool').map((m) => m.tool_call_id));
+  const kept = messages.filter(
+    (m) => !(m?.type === 'ai' && m.tool_calls?.some((call) => !answered.has(call.id))),
+  );
+  const offered = new Set(kept.flatMap((m) => (m?.type === 'ai' ? (m.tool_calls ?? []).map((c) => c.id) : [])));
+  return kept.filter((m) => m?.type !== 'tool' || offered.has(m.tool_call_id));
+}
+
+// The messages the answer model sees: the last `maxTurns` user turns of the thread. The cut is
+// always at a user message, so a tool call is never separated from its result.
+export function recentHistory(messages, maxTurns) {
+  let start = 0;
+  let turns = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.type !== 'human') continue;
+    start = i;
+    turns += 1;
+    if (turns >= maxTurns) break;
+  }
+  // A user message directly followed by another one is a turn that never got an answer (aborted or
+  // failed). It is not in the saved transcript either, so the model does not see it.
+  const answered = messages.slice(start).filter((m, i, list) => !(m?.type === 'human' && list[i + 1]?.type === 'human'));
+  return dropUnansweredToolCalls(answered);
+}
+
 function emit(node, status) {
   try {
     const write = getWriter();
@@ -161,7 +190,7 @@ export function createAgentGraph({ deps }) {
     // (the history holds tool_use/tool_result blocks, and the API rejects those without tools),
     // but tool_choice "none" stops new calls. Opus 5.5 accepts "none"; only "any"/named are refused.
     const model = chat.bindTools(tools, limitReached ? { tool_choice: 'none' } : {});
-    const response = await model.invoke([system, ...state.messages]);
+    const response = await model.invoke([system, ...recentHistory(state.messages, cfg.historyTurns)]);
     emit('answer', 'done');
 
     if (!limitReached && response.tool_calls?.length) {
@@ -223,8 +252,10 @@ export function createAgentGraph({ deps }) {
     .addEdge('tools', 'agent');
 }
 
-// Compiled graph with the checkpointer (memory per thread_id).
-export async function buildGraph(deps) {
+// Compiled graph. With `memory` (the default) it has the checkpointer, so each thread_id keeps its
+// history; without it nothing is stored, for one-off questions that have no thread.
+export async function buildGraph(deps, { memory = true } = {}) {
+  if (!memory) return createAgentGraph({ deps }).compile();
   const checkpointer = await deps.checkpointer;
   return createAgentGraph({ deps }).compile({ checkpointer });
 }

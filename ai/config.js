@@ -36,6 +36,11 @@ export function getConfig() {
     topK: int('RAG_TOP_K', 4),
     maxSteps: int('AI_MAX_STEPS', 4),
     maxTokens: int('AI_MAX_TOKENS', 16000),
+    // Earlier user turns of a thread sent to the answer model. The checkpointer keeps them all;
+    // this caps what each call pays for.
+    historyTurns: Math.max(1, int('AI_HISTORY_TURNS', 10)),
+    // Requests per minute per client IP on the routes that call a model. 0 turns the limit off.
+    rateLimitPerMinute: Math.max(0, int('AI_RATE_LIMIT_PER_MINUTE', 20)),
   };
 }
 

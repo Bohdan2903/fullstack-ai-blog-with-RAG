@@ -165,7 +165,7 @@ Rules:
 ## 5. Testing layout
 
 - `tests/`: `retrieval`, `graph` (scripted fake chat models, in-memory store), `ai-stream`, `ai-http`, `posts-api` (service hooks with a fake indexer), `threads` (saved chats), `errors` (provider error mapping), `request-body` (raw Claude and AI SDK bodies through a fake fetch), `gemini` (raw Gemini bodies). The app runs on an ephemeral port with fakes from `tests/fakes.js`.
-- Runner: `node --test`. No network, no MongoDB, no API key. 97 tests.
+- Runner: `node --test`. No network, no MongoDB, no API key. 123 tests.
 - `npm run ai:eval` is a script, not a test, so it does not run in `npm test`.
 
 ## 6. Open items
