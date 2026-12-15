@@ -1,0 +1,112 @@
+:root {
+  --bg: #f6f7f9;
+  --card: #fff;
+  --text: #1d232b;
+  --muted: #6b7480;
+  --accent: #2563eb;
+  --danger: #c2410c;
+  --border: #e2e5ea;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--accent); }
+h1 { font-size: 1.6rem; margin: 0 0 0.75rem; }
+h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--border);
+}
+.topbar nav { display: flex; gap: 1rem; }
+.topbar a { text-decoration: none; color: var(--muted); }
+.topbar a.active { color: var(--text); font-weight: 600; }
+.topbar .brand { font-weight: 700; color: var(--text); }
+
+.container { max-width: 880px; margin: 0 auto; padding: 1.5rem; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.meta { color: var(--muted); font-size: 0.875rem; }
+.empty, .status { color: var(--muted); }
+.alert {
+  background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;
+  padding: 0.6rem 0.8rem; border-radius: 6px; margin: 0.75rem 0;
+}
+
+.button {
+  display: inline-block; border: 0; border-radius: 6px; padding: 0.5rem 0.9rem;
+  background: var(--accent); color: #fff; text-decoration: none; cursor: pointer; font: inherit;
+}
+.button.secondary { background: #e8eefc; color: var(--accent); }
+.button:disabled { opacity: 0.6; cursor: default; }
+.link-danger { background: none; border: 0; padding: 0; color: var(--danger); cursor: pointer; font: inherit; }
+.link-danger:disabled { opacity: 0.6; }
+
+.post-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+.post-card {
+  display: flex; gap: 1rem; background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 1rem;
+}
+.post-card-body { flex: 1; min-width: 0; }
+.post-title { font-weight: 600; font-size: 1.05rem; text-decoration: none; color: var(--text); }
+.excerpt { margin: 0.4rem 0; color: #3b4450; }
+.thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; }
+
+.form { display: grid; gap: 0.9rem; background: var(--card); padding: 1.25rem; border-radius: 8px; border: 1px solid var(--border); }
+.form label { display: grid; gap: 0.35rem; font-weight: 500; }
+.form input, .form textarea, .chat-input textarea {
+  font: inherit; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: #fff;
+}
+.form textarea { resize: vertical; }
+.preview, .hero { max-width: 100%; max-height: 360px; border-radius: 8px; object-fit: cover; }
+
+.post-page { background: var(--card); padding: 1.5rem; border-radius: 8px; border: 1px solid var(--border); }
+.content { white-space: pre-wrap; line-height: 1.6; margin: 1rem 0; }
+.ai-panel { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; display: grid; gap: 0.75rem; }
+.summary { margin: 0; background: #f1f5f9; padding: 0.75rem; border-radius: 6px; }
+.tags { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.3rem 0 0; }
+.tags li { background: #e8eefc; color: var(--accent); padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.9rem; }
+
+.ask .chat {
+  display: grid; gap: 0.75rem; min-height: 300px; max-height: 60vh; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 0.75rem;
+}
+.bubble { padding: 0.7rem 0.9rem; border-radius: 8px; max-width: 90%; }
+.bubble p { margin: 0.25rem 0; }
+.bubble.user { background: var(--accent); color: #fff; justify-self: end; }
+.bubble.assistant { background: #f1f5f9; justify-self: start; display: grid; gap: 0.5rem; }
+.text { white-space: pre-wrap; line-height: 1.5; }
+.steps { list-style: none; padding: 0; margin: 0; color: var(--muted); font-size: 0.9rem; }
+.steps li.running { color: var(--accent); }
+.tool { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.9rem; }
+.tool summary { cursor: pointer; }
+.tool-name { font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+.tool-body pre { background: #0f172a; color: #e2e8f0; padding: 0.5rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; }
+.error-text { color: #fca5a5; }
+.sources ul { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.sources li { margin: 0.15rem 0; }
+.cite-n { font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 0.25rem; }
+.sources .cited .cite-n { color: inherit; font-weight: 600; }
+.sources .retrieved { margin-top: 0.35rem; opacity: 0.7; }
+.sources .retrieved summary { cursor: pointer; }
+.chat-input { display: flex; gap: 0.5rem; align-items: flex-end; }
+.chat-input textarea { flex: 1; resize: vertical; }
+
+/* Ask page with saved chats */
+.with-sidebar { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.threads { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.threads > .button { width: 100%; }
+.thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; max-height: 70vh; overflow-y: auto; }
+.thread-list li { display: flex; align-items: center; gap: 0.25rem; border-radius: 6px; }
+.thread-list li.active { background: rgba(127, 127, 127, 0.15); }
+.thread-list a { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.4rem 0.5rem; text-decoration: none; color: inherit; }
+.thread-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-delete { border: none; background: none; cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 0.3rem 0.5rem; color: var(--muted); opacity: 0.6; }
+.thread-delete:hover, .thread-delete:focus-visible { opacity: 1; }
+@media (max-width: 760px) {
+  .with-sidebar { grid-template-columns: 1fr; }
+  .threads { position: static; }
+  .thread-list { max-height: 30vh; }
+}

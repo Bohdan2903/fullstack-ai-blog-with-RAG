@@ -1,0 +1,258 @@
+# API contract
+
+Base URL: `/api`. JSON in and out unless stated. Errors: `{ "message": "..." }`.
+Existing post endpoints are unchanged except `PUT /api/posts` (multipart support, see section 1).
+
+## 1. Existing post endpoints
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| POST | `/api/posts` | JSON, or `multipart/form-data` with optional `picture` file | `201` post | `400`, `500` |
+| GET | `/api/posts` | - | `200` `Post[]` | `500` |
+| GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
+| PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `500` |
+| DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
+
+`Post` = `{ _id, author, title, content, picture?, __v }`. `picture` is a file name served at `/<picture>`.
+
+Behavior added by the AI feature:
+- After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
+- `PUT /api/posts` with `multipart/form-data`: the fields are the post fields and `_id`; `picture` is optional. Without a file, `picture` is unchanged.
+
+## 2. AI endpoints
+
+Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "message": "AI features are not configured" }` when the selected provider has no key (`ANTHROPIC_API_KEY` for `LLM_PROVIDER=anthropic`, `GEMINI_API_KEY` for `gemini`). `GET /search` and the saved-chat routes (2.6) work without a key.
+
+Provider errors, for every endpoint that calls a model: `429` with "The AI provider rate limit was reached. Wait a minute and try again.", `503` with "The AI model is busy right now. Try again in a moment.", `502` "AI model request failed" otherwise. The raw upstream text is only logged.
+
+### 2.1 `POST /api/ai/ask`
+
+Non-streaming answer, runs the agent graph once.
+
+Request
+```json
+{ "question": "What did the blog say about vector indexes?", "threadId": "optional-uuid" }
+```
+- `question`: string, required, trimmed, 1 to 1000 characters.
+- `threadId`: string, optional, 1 to 100 letters, digits, `-` or `_`. When present, memory is kept for that thread and the turn is saved to `chat_threads` (2.6).
+
+Response `200`
+```json
+{
+  "answer": "Atlas vector indexes need numDimensions to match the embedding size [1].",
+  "sources": [
+    { "postId": "65f0c1…", "title": "Vector search basics", "author": "Ada" }
+  ]
+}
+```
+- `sources` is in citation order: `[1]` is `sources[0]`. Empty when the answer is "not found".
+
+Errors: `400` missing or empty `question` or invalid `threadId`; `429`/`502`/`503` provider errors (see above); `503` no API key.
+
+### 2.2 `POST /api/ai/chat`
+
+Streaming chat in the Vercel AI SDK UI message stream format (SSE), for `useChat` with the default transport.
+
+Request
+```json
+{
+  "threadId": "7b1f…-uuid",
+  "messages": [
+    { "id": "m1", "role": "user", "parts": [{ "type": "text", "text": "Who wrote about LangGraph?" }] }
+  ]
+}
+```
+- `threadId`: string, required, 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`). `400` if missing or invalid. Each finished turn is saved to `chat_threads` before the `finish` chunk.
+- `messages`: `UIMessage[]` as sent by `useChat`. The server uses only the text of the last `user` message. Earlier turns come from the thread memory, not from this array.
+
+Response `200`
+- Headers: `Content-Type: text/event-stream`, `x-vercel-ai-ui-message-stream: v1`, `Cache-Control: no-cache`.
+- Body: UI message stream chunks, ending with `data: [DONE]`.
+
+Chunk types the server emits (all part types are AI SDK UI message chunks):
+
+| Chunk | Meaning |
+|---|---|
+| `start` | new assistant message |
+| `start-step` / `finish-step` | one model or graph step |
+| `text-start`, `text-delta`, `text-end` | answer text |
+| `tool-input-start`, `tool-input-available` | a tool call with its input (`toolName`, `toolCallId`, `input`) |
+| `tool-output-available` | tool result (`toolCallId`, `output`) |
+| `data-step` (transient) | graph node status: `{ node: "rewrite" \| "retrieve" \| "grade" \| "answer" \| "not_found", status: "running" \| "done" }` |
+| `data-sources` | `{ sources: [{ postId, title, author }] }` after the answer is complete |
+| `error` | error text, stream ends |
+| `finish` | message finished |
+
+Tool names used by the agent: `search_posts`, `get_post`, `posts_by_author`, `list_posts`. In the UI message, tool parts are typed `tool-<name>`.
+
+Errors before the stream starts: `400` (bad body), `503` (no key). Errors after the stream starts are sent as `error` chunks with a safe text: the rate-limit or busy message above, or "The answer could not be generated.".
+
+### 2.3 `POST /api/ai/posts/:id/summary`
+
+One-shot summary of a stored post.
+
+Request: no body.
+
+Response `200`
+```json
+{ "summary": "A short walkthrough of chunking and embedding posts for Atlas Vector Search." }
+```
+- 2 to 4 sentences, plain text.
+
+Errors: `400` invalid id; `404` post not found; `502` model error; `503` no key.
+
+### 2.4 `POST /api/ai/posts/:id/tags`
+
+Structured suggested tags. Not saved automatically.
+
+Request: no body.
+
+Response `200`
+```json
+{ "tags": ["rag", "vector-search", "mongodb"] }
+```
+- 3 to 6 items, lowercase, no spaces (hyphens allowed), unique.
+
+Errors: `400` invalid id; `404`; `502`; `503`.
+
+### 2.5 `GET /api/ai/search`
+
+Semantic search over chunks, no LLM. Used by the UI and the eval harness.
+
+Query parameters
+- `q`: string, required, 1 to 500 characters.
+- `limit`: integer, optional, 1 to 10, default `RAG_TOP_K` (4).
+- `author`: string, optional, pre-filter.
+
+Response `200`
+```json
+{
+  "query": "vector index dimensions",
+  "hits": [
+    { "postId": "65f0c1…", "title": "Vector search basics", "author": "Ada", "score": 0.82, "snippet": "…numDimensions must equal the embedding size…" }
+  ]
+}
+```
+- `hits`: one per post, sorted by `score` descending, `snippet` is at most 300 characters.
+
+Errors: `400` missing or invalid `q` or `limit`; `500`. This endpoint works without `ANTHROPIC_API_KEY`.
+
+### 2.6 Saved chats: `GET /api/ai/threads`, `GET /api/ai/threads/:id`, `DELETE /api/ai/threads/:id`
+
+Every finished turn of `/chat` (and of `/ask` when a `threadId` is given) is saved as a transcript in `chat_threads`. These routes need no API key. `:id` and `threadId` are 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`).
+
+`GET /api/ai/threads` → `200`, at most 50, newest first:
+```json
+[{ "threadId": "9d3b…", "title": "Which posts did Max write?", "updatedAt": "2026-12-15T14:03:00.000Z", "turnCount": 3 }]
+```
+The title is the first question (up to 80 characters).
+
+`GET /api/ai/threads/:id` → `200` with the chat as AI SDK UI messages, ready for `useChat({ messages })`:
+```json
+{
+  "threadId": "9d3b…",
+  "title": "Which posts did Max write?",
+  "updatedAt": "…",
+  "messages": [
+    { "id": "9d3b…-u0", "role": "user", "parts": [{ "type": "text", "text": "Which posts did Max write?" }] },
+    { "id": "9d3b…-a0", "role": "assistant", "parts": [
+      { "type": "text", "text": "Max wrote … [1][2]." },
+      { "type": "data-sources", "data": { "sources": [{ "postId": "…", "title": "…", "author": "Max" }] } }
+    ] }
+  ]
+}
+```
+Tool calls and steps are not stored; the answer text and its sources are.
+
+`DELETE /api/ai/threads/:id` → `204`. Deletes the transcript and the agent's memory for the thread (`checkpointer.deleteThread`).
+
+Errors: `400` invalid id; `404` unknown thread; `500`.
+
+## 3. Environment variables
+
+| Name | Required | Default | Used by |
+|---|---|---|---|
+| `DB_URL` | yes (existing) | - | MongoDB connection |
+| `PORT` | no (existing) | `5050` | server |
+| `LLM_PROVIDER` | no | `anthropic` | `anthropic` or `gemini`, selects the model for every LLM call |
+| `ANTHROPIC_API_KEY` | with `anthropic` | - | `@langchain/anthropic`, `@ai-sdk/anthropic` |
+| `ANTHROPIC_MODEL` | no | `claude-opus-5-5` | Claude model |
+| `GEMINI_API_KEY` | with `gemini` | - | `@langchain/google-genai`, `@ai-sdk/google` |
+| `GEMINI_MODEL` | no | `gemini-flash-lite-latest` | Gemini model |
+| `AI_EMBEDDING_MODEL` | no | `Xenova/all-MiniLM-L6-v2` | local embedder (must produce 384 dims) |
+| `AI_VECTOR_INDEX` | no | `post_chunks_vector_index` | vector search index name |
+| `AI_CHUNK_SIZE` | no | `800` | splitter |
+| `AI_CHUNK_OVERLAP` | no | `100` | splitter |
+| `RAG_TOP_K` | no | `4` | retrieval |
+| `AI_MAX_STEPS` | no | `4` | max tool rounds in the agent |
+| `AI_MAX_TOKENS` | no | `16000` | max output tokens per model call (Claude's thinking counts toward it) |
+
+`.env.example` gets all of these, with both keys empty.
+
+## 4. Data model
+
+### 4.1 `posts` (existing)
+
+`{ author: String (required), title: String (required), content: String (required), picture: String }`
+
+### 4.2 `post_chunks` (new)
+
+One document per chunk.
+
+```json
+{
+  "_id": "ObjectId",
+  "postId": "65f0c1… (string of the post _id)",
+  "title": "Vector search basics",
+  "author": "Ada",
+  "chunkIndex": 0,
+  "text": "chunk text …",
+  "embedding": [0.012, -0.034, "… 384 numbers in total"]
+}
+```
+- `postId` is stored as a string (for the vector filter).
+- `embedding` is a `number[384]`, normalized.
+
+Indexes
+- Atlas Vector Search index `post_chunks_vector_index` on collection `post_chunks`:
+```json
+{
+  "fields": [
+    { "type": "vector", "path": "embedding", "numDimensions": 384, "similarity": "cosine" },
+    { "type": "filter", "path": "postId" },
+    { "type": "filter", "path": "author" }
+  ]
+}
+```
+- Regular index on `post_chunks.postId` (for delete-by-post and reindex). Created by `ai:create-index` as well.
+
+### 4.3 Checkpoints (LangGraph memory)
+
+`MongoDBSaver` writes its default collections (`checkpoints`, `checkpoint_writes`) in the same database. Documents are keyed by `thread_id`. Nothing to create manually.
+
+### 4.4 `chat_threads` (saved chats for the UI)
+
+`{ _id: threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `updatedAt`. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
+
+## 5. npm scripts
+
+| Script | Effect |
+|---|---|
+| `npm run dev` | existing, starts the server |
+| `npm run ai:create-index` | creates the Atlas vector index and the `postId` index, polls until queryable |
+| `npm run ai:reindex` | deletes all `post_chunks` and re-indexes every post |
+| `npm run ai:eval` | offline RAG eval (hit rate at k, MRR); answer quality only with `ANTHROPIC_API_KEY` |
+| `npm run ai:eval -- --live` | same retrieval metrics against Atlas, manual only |
+| `npm test` | `node --test` (offline) |
+| `npm run client` | Vite dev server for `client/` (proxies `/api` and images to `PORT`) |
+
+## 6. Client routes (React, `client/`)
+
+| Path | Page |
+|---|---|
+| `/` | posts list, create button |
+| `/posts/new` | create form with picture upload |
+| `/posts/:id` | post page, Summarize and Suggest tags |
+| `/posts/:id/edit` | edit form with picture upload (multipart `PUT /api/posts`) |
+| `/ask` | "Ask the blog": a new chat (`useChat` to `/api/ai/chat`), sidebar with saved chats |
+| `/ask/:threadId` | a saved chat, loaded from `GET /api/ai/threads/:id`; a new chat switches to this URL after its first answer |

@@ -41,13 +41,14 @@ class PostController {
     }
   }
 
+  // JSON or multipart/form-data (optional `picture` file, FR-24).
   async update(req, res) {
     try {
       const post = req.body;
       if (!post?._id) {
         return res.status(400).json({ message: 'id not provided' });
       }
-      const updatedPost = await PostService.update(post);
+      const updatedPost = await PostService.update(post, req.files?.picture);
       if (!updatedPost) {
         return res.status(404).json({ message: 'Post not found' });
       }

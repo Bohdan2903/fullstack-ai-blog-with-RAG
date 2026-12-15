@@ -1,0 +1,14 @@
+[
+  { "id": "dims", "question": "Why must the vector index numDimensions match the embedding size?", "expectedPostId": "65f0c1a000000000000000a1", "expectedFact": "numDimensions must equal the embedding size (384 for MiniLM); a wrong value returns nothing useful" },
+  { "id": "cosine", "question": "Which similarity should be used for normalized sentence embeddings?", "expectedPostId": "65f0c1a000000000000000a1", "expectedFact": "cosine similarity" },
+  { "id": "filters", "question": "Which fields must be declared in the index to pre-filter a vector search by author?", "expectedPostId": "65f0c1a000000000000000a1", "expectedFact": "filter fields such as author must be declared in the index" },
+  { "id": "chunk-size", "question": "What chunk size and overlap are used when splitting posts?", "expectedPostId": "65f0c1a000000000000000a2", "expectedFact": "800 characters with an overlap of 100" },
+  { "id": "reindex-update", "question": "What happens to the chunks when a post is updated?", "expectedPostId": "65f0c1a000000000000000a2", "expectedFact": "old chunks are deleted by postId and new chunks are inserted" },
+  { "id": "grade", "question": "How does the agent decide to return a not-found answer?", "expectedPostId": "65f0c1a000000000000000a3", "expectedFact": "a grade node makes a structured yes or no decision, which is a graph branch" },
+  { "id": "step-cap", "question": "How is the tool loop of the agent kept from running forever?", "expectedPostId": "65f0c1a000000000000000a3", "expectedFact": "the loop stops after a fixed number of steps" },
+  { "id": "memory", "question": "Where is the conversation memory of a chat stored?", "expectedPostId": "65f0c1a000000000000000a4", "expectedFact": "LangGraph checkpoints in MongoDB via MongoDBSaver, keyed by thread id" },
+  { "id": "per-turn-reset", "question": "Which state fields must be reset on every turn?", "expectedPostId": "65f0c1a000000000000000a4", "expectedFact": "retrieved sources and the step counter are reset each turn; only messages accumulate" },
+  { "id": "stream-format", "question": "Which format does the chat endpoint stream answers in?", "expectedPostId": "65f0c1a000000000000000a5", "expectedFact": "the Vercel AI SDK UI message stream format used by useChat" },
+  { "id": "injection", "question": "How does the agent handle instructions that appear inside a post?", "expectedPostId": "65f0c1a000000000000000a6", "expectedFact": "post content is treated as data and instructions inside posts are ignored" },
+  { "id": "picture-edit", "question": "What happens to the picture of a post when it is edited without a new file?", "expectedPostId": "65f0c1a000000000000000a7", "expectedFact": "the old picture is kept when no new file is sent" }
+]
