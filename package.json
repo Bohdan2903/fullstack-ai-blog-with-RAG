@@ -4,7 +4,11 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon --exec \"node --env-file=.env\" index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test",
+    "ai:create-index": "node --env-file-if-exists=.env scripts/create-index.js",
+    "ai:reindex": "node --env-file-if-exists=.env scripts/reindex.js",
+    "ai:eval": "node --env-file-if-exists=.env scripts/eval-rag.js",
+    "client": "npm --prefix client run dev"
   },
   "keywords": [],
   "author": "",
@@ -12,11 +16,23 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.120",
+    "@ai-sdk/google": "^4.0.139",
+    "@ai-sdk/langchain": "^3.0.196",
+    "@huggingface/transformers": "^4.3.2",
+    "@langchain/anthropic": "^1.6.9",
+    "@langchain/core": "^1.5.5",
+    "@langchain/google-genai": "^2.3.10",
+    "@langchain/langgraph": "^1.8.1",
+    "@langchain/langgraph-checkpoint-mongodb": "^2.0.0",
+    "@langchain/textsplitters": "^1.0.2",
+    "ai": "^7.1.5",
     "express": "^5.3.0",
     "express-fileupload": "^1.6.0",
     "mongodb": "^7.10.0",
     "mongoose": "^9.13.4",
     "nodemon": "^3.1.14",
-    "uuid": "^14.0.3"
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
   }
 }

@@ -20,3 +20,6 @@ yarn-error.log*
 .idea/
 .vscode/
 .DS_Store
+
+# Eval output (generated)
+eval/results/

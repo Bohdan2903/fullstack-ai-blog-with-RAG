@@ -1,7 +1,5 @@
-import express from 'express';
 import mongoose from 'mongoose';
-import router from './router.js';
-import fileUpload from 'express-fileupload';
+import { createApp } from './app.js';
 
 const DB_URL = process.env.DB_URL;
 const port = process.env.PORT || 5050;
@@ -19,12 +17,7 @@ export async function disconnectFromMongoDB() {
   await mongoose.disconnect();
 }
 
-const app = express();
-
-app.use(express.json());
-app.use(express.static('static'));
-app.use(fileUpload({}));
-app.use('/api', router);
+const app = createApp();
 
 async function startApp() {
   try {

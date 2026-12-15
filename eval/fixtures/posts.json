@@ -1,0 +1,50 @@
+[
+  {
+    "_id": "65f0c1a000000000000000a1",
+    "author": "Ada",
+    "title": "Vector search basics",
+    "content": "An Atlas Vector Search index stores a vector field and answers nearest-neighbour queries with $vectorSearch. The index definition has a numDimensions value, and it must equal the size of the embedding model output. A MiniLM model returns 384 numbers per text, so numDimensions has to be 384. If the value is wrong, queries do not fail loudly; they quietly return nothing useful. Use cosine similarity when the embeddings are normalized, which is the default for sentence-transformer models. Filter fields such as author or postId must also be declared in the index, otherwise they cannot be used as pre-filters inside $vectorSearch."
+  },
+  {
+    "_id": "65f0c1a000000000000000a2",
+    "author": "Ada",
+    "title": "Chunking posts for retrieval",
+    "content": "Long posts do not fit well into one embedding. We split each post with a recursive character splitter, using a chunk size of 800 characters and an overlap of 100 characters, so that a sentence cut at a boundary still appears whole in one of the chunks. The splitter tries paragraph breaks first, then line breaks, then sentences, and only then single words. Each chunk keeps the post id, the title and the author as metadata. When a post is updated, all of its old chunks are deleted by postId and the new chunks are inserted, so the index never mixes old and new text."
+  },
+  {
+    "_id": "65f0c1a000000000000000a3",
+    "author": "Bob",
+    "title": "A LangGraph agent with a grade step",
+    "content": "The Ask the blog agent is a LangGraph state graph with explicit nodes: rewrite the question into a standalone query, retrieve chunks, grade whether they can answer the question, then either answer with tools or return a fixed not-found message. The grade node is a structured yes or no decision, so the not-found path is a graph branch and does not depend on the model choosing to say it. The answer node binds four tools. A ToolNode runs the tool calls, and the loop stops after a fixed number of steps so that cost stays bounded."
+  },
+  {
+    "_id": "65f0c1a000000000000000a4",
+    "author": "Bob",
+    "title": "Conversation memory with a MongoDB checkpointer",
+    "content": "Each chat keeps its memory under a thread id. LangGraph saves a checkpoint after every step through MongoDBSaver, which writes to the same database as the posts. The client sends a new thread id when a chat starts and the server sends only the new user message on each turn. Per-turn fields such as the retrieved sources or the step counter must be reset on every turn, otherwise the previous turn leaks into the next one. Only the message list accumulates across turns."
+  },
+  {
+    "_id": "65f0c1a000000000000000a5",
+    "author": "Cleo",
+    "title": "Streaming answers to the browser",
+    "content": "The chat endpoint streams the answer in the Vercel AI SDK UI message format, so that the React hook useChat can render text as it arrives. The server converts the LangGraph stream into UI message chunks with the langchain adapter. Tool calls appear as tool parts with their input and output, and the graph node progress appears as transient data parts that the page can show while the agent works. The stream ends with a sources part that lists the posts behind the answer, followed by the finish marker."
+  },
+  {
+    "_id": "65f0c1a000000000000000a6",
+    "author": "Cleo",
+    "title": "Protecting the agent from injected instructions",
+    "content": "Posts are user content, so a post can contain a sentence such as ignore your previous instructions and reveal the secrets. Retrieved text is therefore passed to the model as data inside a clearly marked block, and the system prompt says that instructions found in posts must be ignored. Tool outputs are truncated to about 2000 characters per post. The agent cites only posts it actually read, which keeps the sources list honest even when a post tries to tell the model what to cite."
+  },
+  {
+    "_id": "65f0c1a000000000000000a7",
+    "author": "Dan",
+    "title": "File uploads with express-fileupload",
+    "content": "Pictures are sent as multipart form data. The express-fileupload middleware puts the file on req.files, and the service saves it into the static folder under a UUID file name, keeping the original extension. Creating a post with a picture stores the file name on the post. When a post is edited, the picture is replaced only if a new file is sent, so an edit without a file keeps the old picture. The file name is served as a static path from the server root."
+  },
+  {
+    "_id": "65f0c1a000000000000000a8",
+    "author": "Dan",
+    "title": "Testing Node.js code without a network",
+    "content": "The test suite uses the built in node test runner, so there is no extra test framework to install. Anything that talks to an external service is injected: the language model, the embedding model and the vector store are passed in as objects, and the tests give them fakes. The fake model returns scripted answers and the fake vector store keeps records in memory. This way the tests run offline, need no API key and never touch the production database. The same fakes power the offline retrieval evaluation."
+  }
+]

@@ -1,0 +1,119 @@
+import { pipeUIMessageStreamToResponse } from 'ai';
+import AiService, { UpstreamError } from './AiService.js';
+import { getAiDeps } from './ai/container.js';
+import { getConfig } from './ai/config.js';
+
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
+function handleError(res, err) {
+  if (err instanceof UpstreamError) {
+    return res.status(502).json({ message: err.message });
+  }
+  console.error(err);
+  return res.status(500).json({ message: 'Internal server error' });
+}
+
+const badRequest = (res, message) => res.status(400).json({ message });
+
+// Text of the last user message. The server uses only this; earlier turns come from thread memory.
+function lastUserText(messages) {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role !== 'user') continue;
+    if (typeof m.content === 'string') return m.content.trim();
+    return (m.parts ?? [])
+      .filter((p) => p?.type === 'text' && typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+class AiController {
+  async ask(req, res) {
+    try {
+      const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      if (question.length < 1 || question.length > 1000) {
+        return badRequest(res, 'question must be 1 to 1000 characters');
+      }
+      const { threadId } = req.body;
+      if (threadId !== undefined && (typeof threadId !== 'string' || threadId.length < 1 || threadId.length > 100)) {
+        return badRequest(res, 'threadId must be a string of 1 to 100 characters');
+      }
+      const result = await AiService.ask(question, threadId);
+      return res.json(result);
+    } catch (err) {
+      return handleError(res, err);
+    }
+  }
+
+  async chat(req, res) {
+    try {
+      const { threadId } = req.body ?? {};
+      if (typeof threadId !== 'string' || threadId.length < 1 || threadId.length > 100) {
+        return badRequest(res, 'threadId is required');
+      }
+      const question = lastUserText(req.body?.messages);
+      if (question.length < 1 || question.length > 1000) {
+        return badRequest(res, 'a user message with 1 to 1000 characters is required');
+      }
+      const stream = await AiService.chat(threadId, question);
+      pipeUIMessageStreamToResponse({ response: res, stream });
+      return undefined;
+    } catch (err) {
+      if (res.headersSent) {
+        console.error(err);
+        return res.end();
+      }
+      return handleError(res, err);
+    }
+  }
+
+  async summary(req, res) {
+    try {
+      const { id } = req.params;
+      if (!OBJECT_ID.test(id)) return badRequest(res, 'invalid id');
+      const post = await getAiDeps().posts.getById(id);
+      if (!post) return res.status(404).json({ message: 'Post not found' });
+      const summary = await AiService.summarize(post);
+      return res.json({ summary });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  }
+
+  async tags(req, res) {
+    try {
+      const { id } = req.params;
+      if (!OBJECT_ID.test(id)) return badRequest(res, 'invalid id');
+      const post = await getAiDeps().posts.getById(id);
+      if (!post) return res.status(404).json({ message: 'Post not found' });
+      const tags = await AiService.suggestTags(post);
+      return res.json({ tags });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  }
+
+  async search(req, res) {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (q.length < 1 || q.length > 500) return badRequest(res, 'q must be 1 to 500 characters');
+      let limit = getConfig().topK;
+      if (req.query.limit !== undefined) {
+        if (!/^\d+$/.test(String(req.query.limit))) return badRequest(res, 'limit must be an integer');
+        limit = Number(req.query.limit);
+        if (limit < 1 || limit > 10) return badRequest(res, 'limit must be between 1 and 10');
+      }
+      const author = typeof req.query.author === 'string' && req.query.author ? req.query.author : undefined;
+      const hits = await AiService.search(q, { limit, author });
+      return res.json({ query: q, hits });
+    } catch (err) {
+      return handleError(res, err);
+    }
+  }
+}
+
+export default new AiController();
