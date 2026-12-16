@@ -50,6 +50,11 @@ jobs:
         with:
           ref: ${{ env.COMMIT_SHA }}
 
+      # Base images and BuildKit are public; the runner image's stored Docker Hub login was
+      # rejected (Dec 2026, see ci.yml). Logs out of Docker Hub only: the ECR login comes after.
+      - name: Pull from Docker Hub anonymously
+        run: docker logout
+
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
