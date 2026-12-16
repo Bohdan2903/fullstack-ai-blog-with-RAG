@@ -15,8 +15,12 @@ import {
   jsonLanguageModel,
   postJson,
   readJson,
+  tokenFor,
 } from './fakes.ts';
 import type { Responder, TestApp } from './fakes.ts';
+
+// The AI routes (except search) need a login: Alice's token.
+const token = await tokenFor();
 
 const POSTS = [
   { _id: '65a000000000000000000001', author: 'Ann', title: 'Cats', content: 'Cats sleep most of the day.' },
@@ -64,7 +68,7 @@ describe('POST /api/ai/ask', () => {
   test('returns 200 with the answer and the sources; a missing, too long or non-string field is 400', async () => {
     const { deps } = await aiDeps();
     app = await startApp(deps);
-    const res = await postJson(app.url, '/api/ai/ask', 'POST', { question: 'Tell me about cats' });
+    const res = await postJson(app.url, '/api/ai/ask', 'POST', { question: 'Tell me about cats' }, token);
     assert.equal(res.status, 200);
     const body = await readJson<AskBody>(res);
     assert.match(body.answer, /Cats sleep/);
@@ -72,7 +76,7 @@ describe('POST /api/ai/ask', () => {
     for (const s of body.sources) assert.deepEqual(Object.keys(s).sort(), ['author', 'postId', 'title']);
 
     for (const bad of [{}, { question: '   ' }, { question: 'a'.repeat(1001) }, { question: 'hi', threadId: 42 }]) {
-      const invalid = await postJson(app.url, '/api/ai/ask', 'POST', bad);
+      const invalid = await postJson(app.url, '/api/ai/ask', 'POST', bad, token);
       assert.equal(invalid.status, 400, JSON.stringify(bad));
       assert.equal(typeof (await readJson<{ message: unknown }>(invalid)).message, 'string');
     }
@@ -83,7 +87,7 @@ describe('POST /api/ai/posts/:id/summary and /tags', () => {
   test('summary returns 200 with the summary for an existing post', async () => {
     const { deps } = await aiDeps();
     app = await startApp(deps);
-    const res = await postJson(app.url, `/api/ai/posts/${POSTS[0]?._id}/summary`, 'POST');
+    const res = await postJson(app.url, `/api/ai/posts/${POSTS[0]?._id}/summary`, 'POST', undefined, token);
     assert.equal(res.status, 200);
     assert.deepEqual(await readJson(res), { summary: 'A short summary.' });
   });
@@ -91,11 +95,11 @@ describe('POST /api/ai/posts/:id/summary and /tags', () => {
   test('an unknown post id is 404 and a malformed id is 400, for both summary and tags', async () => {
     const { deps } = await aiDeps();
     app = await startApp(deps);
-    const missing = await postJson(app.url, `/api/ai/posts/${UNKNOWN_ID}/summary`, 'POST');
+    const missing = await postJson(app.url, `/api/ai/posts/${UNKNOWN_ID}/summary`, 'POST', undefined, token);
     assert.equal(missing.status, 404);
     assert.deepEqual(await readJson(missing), { message: 'Post not found' });
-    assert.equal((await postJson(app.url, `/api/ai/posts/${UNKNOWN_ID}/tags`, 'POST')).status, 404);
-    assert.equal((await postJson(app.url, '/api/ai/posts/xyz/tags', 'POST')).status, 400);
+    assert.equal((await postJson(app.url, `/api/ai/posts/${UNKNOWN_ID}/tags`, 'POST', undefined, token)).status, 404);
+    assert.equal((await postJson(app.url, '/api/ai/posts/xyz/tags', 'POST', undefined, token)).status, 400);
   });
 
   test('tags are normalized (lower case, hyphens), de-duplicated and capped at 6', async () => {
@@ -107,7 +111,7 @@ describe('POST /api/ai/posts/:id/summary and /tags', () => {
     for (const { reply, expect } of cases) {
       const { deps } = await aiDeps({ languageModel: jsonLanguageModel({ tags: reply }) });
       app = await startApp(deps);
-      const res = await postJson(app.url, `/api/ai/posts/${POSTS[0]?._id}/tags`, 'POST');
+      const res = await postJson(app.url, `/api/ai/posts/${POSTS[0]?._id}/tags`, 'POST', undefined, token);
       assert.equal(res.status, 200, await res.clone().text());
       assert.deepEqual((await readJson<{ tags: string[] }>(res)).tags, expect);
       await app.close();
@@ -159,7 +163,7 @@ describe('without ANTHROPIC_API_KEY', () => {
       [`/api/ai/posts/${POSTS[0]?._id}/tags`, undefined],
     ];
     for (const [path, body] of cases) {
-      const res = await postJson(app.url, path, 'POST', body);
+      const res = await postJson(app.url, path, 'POST', body, token);
       assert.equal(res.status, 503, `${path} should be 503`);
       assert.deepEqual(await readJson(res), { message: 'AI features are not configured' });
     }
@@ -196,7 +200,7 @@ describe('provider failures', () => {
         throw error;
       });
       app = await startApp({ ...(await memoryWorld([POSTS[0]!])), chatModel: chat.chatModel, checkpointer: new MemorySaver() });
-      const res = await postJson(app.url, '/api/ai/ask', 'POST', { question: 'Do cats sleep?' });
+      const res = await postJson(app.url, '/api/ai/ask', 'POST', { question: 'Do cats sleep?' }, token);
       assert.equal(res.status, status);
       const body = await readJson<{ message: string }>(res);
       assert.doesNotMatch(body.message, /metric|secret/, 'upstream text is not returned');

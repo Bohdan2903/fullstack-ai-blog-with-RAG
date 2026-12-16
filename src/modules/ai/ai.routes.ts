@@ -3,6 +3,7 @@ import AiController from './ai.controller.ts';
 import { isAiConfigured } from './config.ts';
 import { aiRateLimit } from './rateLimit.ts';
 import { aiEnabledGuard, dailyLimitGuard, providerCooldownGuard } from './usageGuard.ts';
+import { requireAuth } from '../auth/auth.middleware.ts';
 
 const router = express.Router();
 
@@ -16,15 +17,16 @@ const requireAiKey: RequestHandler = (_req, res, next) => {
   next();
 };
 
+// Search uses local embeddings only: public, like the posts.
 router.get('/search', AiController.search);
-// Saved chats need no model call, so no key either.
-router.get('/threads', AiController.listThreads);
-router.get('/threads/:id', AiController.getThread);
-router.delete('/threads/:id', AiController.deleteThread);
-// Model calls cost money (or free-tier quota). Guards, cheapest first: kill switch, key, provider
-// cooldown after a 429, per-client rate limit, then the app-wide daily limit (counted last, so a
-// refused request does not use it up).
-const modelGuards = [aiEnabledGuard, requireAiKey, providerCooldownGuard, aiRateLimit, dailyLimitGuard];
+// Saved chats belong to a user; they need no model call, so no key either.
+router.get('/threads', requireAuth, AiController.listThreads);
+router.get('/threads/:id', requireAuth, AiController.getThread);
+router.delete('/threads/:id', requireAuth, AiController.deleteThread);
+// Model calls cost money (or free-tier quota), so they need a login. Guards, cheapest first: login,
+// kill switch, key, provider cooldown after a 429, per-client rate limit, then the user's and the
+// app-wide daily limits (counted last, so a refused request does not use them up).
+const modelGuards = [requireAuth, aiEnabledGuard, requireAiKey, providerCooldownGuard, aiRateLimit, dailyLimitGuard];
 router.post('/ask', ...modelGuards, AiController.ask);
 router.post('/chat', ...modelGuards, AiController.chat);
 router.post('/posts/:id/summary', ...modelGuards, AiController.summary);

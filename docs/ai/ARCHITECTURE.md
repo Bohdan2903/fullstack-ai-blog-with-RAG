@@ -46,7 +46,7 @@ src/modules/ai/
     stream.ts             graph stream → AI SDK UI message stream (@ai-sdk/langchain toUIMessageStream)
   repos/
     postsRepo.ts          read access to posts for the tools (Mongo; in-memory for tests and eval)
-    threadsRepo.ts        saved chats (chat_threads): recordTurn, list, get, delete (Mongo; in-memory)
+    threadsRepo.ts        saved chats (chat_threads), per user: recordTurn, list, get, delete (Mongo; in-memory)
 
 scripts/
   create-index.ts         ai:create-index
@@ -113,7 +113,7 @@ flowchart LR
 
 ## 3. LangGraph graph
 
-Compiled with `MongoDBSaver` as checkpointer. Each request passes `configurable.thread_id = threadId`.
+Compiled with `MongoDBSaver` as checkpointer. Each request passes `configurable.thread_id = "<userId>:<threadId>"` (`memoryKey` in `ai.service.ts`): thread ids come from the client, so the user id in the key keeps one user from continuing another's conversation. All AI routes except search need a login (`requireAuth` from `src/modules/auth/`).
 
 Two stores per thread, on purpose: the checkpointer is the agent's memory (raw messages with thinking blocks and tool calls, needed to continue the conversation), and `chat_threads` (`src/modules/ai/repos/threadsRepo.ts`) is the UI transcript (question, final answer, sources per turn), written after each finished turn. The UI loads saved chats from the transcript, so it never depends on the checkpoint format. Deleting a chat removes both.
 
@@ -165,7 +165,7 @@ Rules:
 | Index writes in the service layer, errors logged | Keeps CRUD responses unchanged; `ai:reindex` repairs drift. |
 | LangGraph with explicit grade node | The "not found" path is a graph branch, not a prompt hope; it is testable offline. |
 | Tool loop with `ToolNode` and a step cap | Real tool calling is visible in the UI; cost is bounded. |
-| `MongoDBSaver` memory keyed by `threadId` | Memory lives in the same database; no extra store. |
+| `MongoDBSaver` memory keyed by `userId:threadId` | Memory lives in the same database; no extra store; chats are private per user. |
 | Two endpoints for chat: `/ask` JSON, `/chat` stream | `/ask` is simple to test and curl; `/chat` serves `useChat`. |
 | AI SDK only for one-shot actions | Native structured output (`Output.object`) for summary and tags; the agent stays on LangChain. |
 | Provider switch in two factories | Only `models.ts` and `languageModel.ts` know Claude or Gemini; graph, RAG, stream and client are provider-agnostic. Gemini adds a free tier. |
@@ -177,7 +177,7 @@ Rules:
 
 ## 5. Testing layout
 
-- `tests/` (TypeScript, `node:test`, no database and no LLM calls): `posts` (CRUD, index sync, uploads, errors, health), `posts-list` (tags, pagination), `ai-http` (AI routes, provider error mapping), `usage-guard` (spending guards), `agent` (graph paths, citations, memory, step limit, retrieval), `chat-stream` (UI message stream, abort), `threads` (saved chats), `providers` (provider selection, raw Claude and Gemini request bodies through a fake fetch). The app runs on an ephemeral port with fakes from `tests/fakes.ts`.
+- `tests/` (TypeScript, `node:test`, no database and no LLM calls): `posts` (CRUD, index sync, uploads, errors, health), `posts-list` (tags, pagination), `ai-http` (AI routes, provider error mapping), `usage-guard` (spending guards), `agent` (graph paths, citations, memory, step limit, retrieval), `chat-stream` (UI message stream, abort), `threads` (saved chats, isolation between users), `auth` (register, login, refresh rotation, logout, token checks, on an in-memory PGlite with the real migrations), `account-mail` (verification and reset links, memory mailer), `google-auth` (Google sign-in: the real client against a fake token endpoint and a local key set), `providers` (provider selection, raw Claude and Gemini request bodies through a fake fetch). The app runs on an ephemeral port with fakes from `tests/fakes.ts`.
 - Runner: `node --test`. No network, no MongoDB, no API key. 123 tests.
 - `npm run ai:eval` is a script, not a test, so it does not run in `npm test`.
 

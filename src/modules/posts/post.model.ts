@@ -1,7 +1,10 @@
 import mongoose, { type InferSchemaType } from 'mongoose';
 
 const PostSchema = new mongoose.Schema({
+  // The author's display name, copied from the user at creation (legacy posts: free text).
   author: { type: String, required: true, trim: true, maxlength: 100 },
+  // The owner's user id (PostgreSQL users.id). Legacy posts have none and only admins may change them.
+  authorId: { type: String, required: false, index: true },
   title: { type: String, required: true, trim: true, maxlength: 200 },
   content: { type: String, required: true, trim: true, maxlength: 100000 },
   picture: { type: String, required: false },

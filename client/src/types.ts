@@ -5,6 +5,8 @@ import type { UIMessage } from 'ai';
 export interface Post {
   _id: string;
   author: string;
+  // Owner's user id. Legacy posts have none: only an admin may change them.
+  authorId?: string;
   title: string;
   content: string;
   tags: string[];
@@ -13,8 +15,8 @@ export interface Post {
 }
 
 // The fields the forms send (tags as a list; the API also accepts a comma-separated string).
+// The author is set by the server from the logged-in user, so it is not sent.
 export interface PostFields {
-  author: string;
   title: string;
   content: string;
   tags: string[];
@@ -88,4 +90,48 @@ export interface ThreadDetail {
 // Error body of every non-2xx response: { "message": "..." }.
 export interface ErrorBody {
   message: string;
+}
+
+// Auth (API_CONTRACT 0). Roles: a registered user is `user`; `admin` may change any post.
+export type Role = 'user' | 'admin';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  emailVerified: boolean;
+}
+
+// GET /api/auth/options: which optional auth features this server has configured.
+export interface AuthOptions {
+  google: boolean;
+  email: boolean;
+}
+
+// POST /api/auth/verify-email (200): the verified user. No login is needed for this call.
+export interface VerifyEmailResponse {
+  user: User;
+}
+
+// Plain { message } answers: resend-verification (202) and forgot-password (202).
+export interface MessageResponse {
+  message: string;
+}
+
+// POST /api/auth/register, /login and /refresh: the access token (kept in memory) and the user.
+export interface AuthResult {
+  accessToken: string;
+  user: User;
+}
+
+// One problem of a 400 body. `field` is the request field name (email, password, name).
+export interface ValidationIssue {
+  field: string;
+  message: string;
+}
+
+// 400 { message: "Invalid request body", errors: [{ field, message }] }
+export interface ValidationErrorBody extends ErrorBody {
+  errors: ValidationIssue[];
 }

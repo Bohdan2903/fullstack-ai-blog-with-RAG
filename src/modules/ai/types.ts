@@ -108,9 +108,10 @@ export interface Thread {
   turns: Turn[];
 }
 
+// Every chat belongs to one user; a user sees only their own.
 export interface ThreadsRepo {
-  recordTurn(threadId: string, turn: { question: string; answer: string; sources?: Source[] }): Promise<void>;
-  list(limit?: number): Promise<ThreadSummary[]>;
-  get(threadId: string): Promise<Thread | null>;
-  delete(threadId: string): Promise<boolean>;
+  recordTurn(userId: string, threadId: string, turn: { question: string; answer: string; sources?: Source[] }): Promise<void>;
+  list(userId: string, limit?: number): Promise<ThreadSummary[]>;
+  get(userId: string, threadId: string): Promise<Thread | null>;
+  delete(userId: string, threadId: string): Promise<boolean>;
 }

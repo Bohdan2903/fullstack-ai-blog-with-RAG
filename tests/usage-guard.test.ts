@@ -7,9 +7,12 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MemorySaver } from '@langchain/langgraph';
 import { MemoryUsageRepo } from '../src/modules/ai/repos/usageRepo.ts';
-import { AI_PAUSED, DAILY_LIMIT_REACHED, PROVIDER_QUOTA } from '../src/modules/ai/usageGuard.ts';
-import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson, readJson } from './fakes.ts';
+import { AI_PAUSED, DAILY_LIMIT_REACHED, PROVIDER_QUOTA, USER_DAILY_LIMIT_REACHED } from '../src/modules/ai/usageGuard.ts';
+import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson, readJson, tokenFor, BOB } from './fakes.ts';
 import type { Responder, TestApp } from './fakes.ts';
+
+// The AI routes (except search) need a login: Alice's token.
+const token = await tokenFor();
 
 const POSTS = [{ _id: '65a000000000000000000001', author: 'Ann', title: 'Cats', content: 'Cats sleep most of the day.' }];
 
@@ -33,7 +36,7 @@ async function start(env: Record<string, string>, respond: Responder = standardS
   return { chat, usage };
 }
 
-const ask = () => postJson(app!.url, '/api/ai/ask', 'POST', { question: 'Do cats sleep?' });
+const ask = () => postJson(app!.url, '/api/ai/ask', 'POST', { question: 'Do cats sleep?' }, token);
 const search = () => fetch(`${app!.url}/api/ai/search?q=cats`);
 
 describe('AI_ENABLED=false (kill switch)', () => {
@@ -42,7 +45,7 @@ describe('AI_ENABLED=false (kill switch)', () => {
     const res = await ask();
     assert.equal(res.status, 503);
     assert.deepEqual(await readJson(res), { message: AI_PAUSED });
-    const tags = await postJson(app!.url, `/api/ai/posts/${POSTS[0]?._id}/tags`, 'POST', {});
+    const tags = await postJson(app!.url, `/api/ai/posts/${POSTS[0]?._id}/tags`, 'POST', {}, token);
     assert.equal(tags.status, 503);
     assert.equal(chat.calls.length, 0);
     assert.equal((await search()).status, 200);
@@ -70,7 +73,20 @@ describe('AI_DAILY_LIMIT', () => {
     assert.equal((await ask()).status, 200);
     assert.equal((await ask()).status, 429, 'per-client limit');
     assert.equal((await ask()).status, 429, 'per-client limit');
-    assert.deepEqual([...usage.counts.values()], [1]);
+    assert.deepEqual([...usage.counts.values()], [1, 1], "one for the user's limit, one for the app's");
+  });
+
+  test("AI_USER_DAILY_LIMIT: one user's used-up limit leaves the others unaffected", async () => {
+    const { chat } = await start({ AI_USER_DAILY_LIMIT: '1' });
+    assert.equal((await ask()).status, 200);
+    const callsBefore = chat.calls.length;
+    const res = await ask();
+    assert.equal(res.status, 429);
+    assert.deepEqual(await readJson(res), { message: USER_DAILY_LIMIT_REACHED });
+    assert.ok(Number(res.headers.get('retry-after')) > 0);
+    assert.equal(chat.calls.length, callsBefore, 'the model was not called');
+    const bob = await postJson(app!.url, '/api/ai/ask', 'POST', { question: 'Do cats sleep?' }, await tokenFor(BOB));
+    assert.equal(bob.status, 200);
   });
 });
 
@@ -131,7 +147,7 @@ describe('cooldown after a provider 429', () => {
     const res = await postJson(app!.url, '/api/ai/chat', 'POST', {
       threadId: 'guard-thread',
       messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Do cats sleep?' }] }],
-    });
+    }, token);
     assert.match(await res.text(), /free quota/, 'the stream carries the safe quota message');
     const callsAfterChat = chat.calls.length;
     assert.equal((await ask()).status, 429);

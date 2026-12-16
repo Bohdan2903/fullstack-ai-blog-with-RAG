@@ -9,6 +9,8 @@ import { RATE_LIMIT } from './errors.ts';
 // The daily counter is last, so a request refused by an earlier guard is not counted.
 
 export const AI_PAUSED = 'AI features are paused on this demo. Posts and search still work.';
+export const USER_DAILY_LIMIT_REACHED =
+  "You have used today's AI requests for your account. Try again tomorrow; posts and search still work.";
 export const DAILY_LIMIT_REACHED =
   "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work.";
 export const PROVIDER_QUOTA: string = RATE_LIMIT;
@@ -53,19 +55,24 @@ function secondsUntilNextUtcDay(now: Date) {
   return Math.ceil((next - now.getTime()) / 1000);
 }
 
+// The user's daily limit first, then the app-wide one. Both are counted at admission, before the
+// model call: a request that later fails at the provider has still used provider quota. A request
+// the app-wide limit refuses has still used one of the user's requests.
 export async function dailyLimitGuard(req: Request, res: Response, next: NextFunction) {
-  const limit = getConfig().dailyLimit;
-  if (limit === 0) {
-    next();
+  const { dailyLimit, userDailyLimit } = getConfig();
+  const now = new Date();
+  const day = utcDay(now);
+  const usage = getAiDeps().usage;
+  const refuse = (message: string) => {
+    res.set('Retry-After', String(secondsUntilNextUtcDay(now)));
+    res.status(429).json({ message });
+  };
+  if (userDailyLimit > 0 && req.user && !(await usage.tryConsume(`${day}:user:${req.user.id}`, userDailyLimit))) {
+    refuse(USER_DAILY_LIMIT_REACHED);
     return;
   }
-  const now = new Date();
-  // Counted at admission, before the model call: a request that later fails at the provider has
-  // still used provider quota.
-  const allowed = await getAiDeps().usage.tryConsume(utcDay(now), limit);
-  if (!allowed) {
-    res.set('Retry-After', String(secondsUntilNextUtcDay(now)));
-    res.status(429).json({ message: DAILY_LIMIT_REACHED });
+  if (dailyLimit > 0 && !(await usage.tryConsume(day, dailyLimit))) {
+    refuse(DAILY_LIMIT_REACHED);
     return;
   }
   next();

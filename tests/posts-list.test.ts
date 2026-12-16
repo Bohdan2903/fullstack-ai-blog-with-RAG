@@ -17,14 +17,18 @@ import {
   mockModel,
   postJson,
   readJson,
+  tokenFor,
+  ALICE,
 } from './fakes.ts';
 import type { FakeQuery, TestApp } from './fakes.ts';
 
 let restoreEnv: () => void;
 let app: TestApp;
+let token: string;
 
 beforeEach(async () => {
   restoreEnv = baseEnv();
+  token = await tokenFor(ALICE);
   const indexer = createIndexer({ vectorStore: new MemoryVectorStore(), embeddings: new FakeEmbeddings(), chunkSize: 800, chunkOverlap: 100 });
   app = await startApp({ indexer });
 });
@@ -84,33 +88,33 @@ describe('tags over HTTP', () => {
       created = doc;
       return fakeMongoDoc({ _id: new mongoose.Types.ObjectId(), ...doc });
     });
-    const json = await postJson(app.url, '/api/posts', 'POST', { author: 'Ann', title: 'T', content: 'C', tags: ['RAG', '#Node JS'] });
+    const json = await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C', tags: ['RAG', '#Node JS'] }, token);
     assert.equal(json.status, 201);
     assert.deepEqual(created.tags, ['rag', 'node-js']);
 
     const form = new FormData();
-    for (const [k, v] of Object.entries({ author: 'Ann', title: 'T', content: 'C', tags: 'rag, cooking' })) form.append(k, v);
-    const multipart = await fetch(`${app.url}/api/posts`, { method: 'POST', body: form });
+    for (const [k, v] of Object.entries({ title: 'T', content: 'C', tags: 'rag, cooking' })) form.append(k, v);
+    const multipart = await fetch(`${app.url}/api/posts`, { method: 'POST', body: form, headers: { authorization: `Bearer ${token}` } });
     assert.equal(multipart.status, 201);
     assert.deepEqual(created.tags, ['rag', 'cooking']);
 
     const create = mockModel(t, Post, 'create', async () => assert.fail('must not be called'));
-    const bad = await postJson(app.url, '/api/posts', 'POST', { author: 'Ann', title: 'T', content: 'C', tags: ['a', 'b', 'c', 'd', 'e', 'f'] });
+    const bad = await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C', tags: ['a', 'b', 'c', 'd', 'e', 'f'] }, token);
     assert.equal(bad.status, 400);
-    assert.match((await readJson<{ message: string }>(bad)).message, /at most 5/);
+    assert.deepEqual((await readJson<{ errors: unknown[] }>(bad)).errors, [{ field: 'tags', message: 'A post can have at most 5 tags' }]);
     assert.equal(create.mock.callCount(), 0);
   });
 
   test('PUT without tags keeps them; PUT with [] clears them', async (t) => {
     const id = new mongoose.Types.ObjectId();
     const updates: Record<string, unknown>[] = [];
-    mockModel(t, Post, 'findById', async () => fakeMongoDoc({ _id: id, author: 'Ann', title: 'T', content: 'C', tags: ['rag'] }));
+    mockModel(t, Post, 'findById', async () => fakeMongoDoc({ _id: id, author: 'Alice', authorId: ALICE.id, title: 'T', content: 'C', tags: ['rag'] }));
     mockModel(t, Post, 'findByIdAndUpdate', async (_id: unknown, update: { $set: Record<string, unknown> }) => {
       updates.push(update.$set);
       return fakeMongoDoc({ _id: id, author: 'Ann', title: 'T', content: 'C', ...update.$set });
     });
-    await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'New' });
-    await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), tags: [] });
+    await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'New' }, token);
+    await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), tags: [] }, token);
     assert.equal('tags' in (updates[0] ?? {}), false);
     assert.deepEqual(updates[1]?.tags, []);
   });

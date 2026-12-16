@@ -66,6 +66,7 @@ variable "app_settings" {
     # and re-run the Deploy workflow to pause the AI routes.
     AI_ENABLED                = "true"
     AI_DAILY_LIMIT            = "100"
+    AI_USER_DAILY_LIMIT       = "20"
     AI_QUOTA_COOLDOWN_SECONDS = "600"
     # 16000 is a thinking budget for Claude; Gemini Flash-Lite answers fit easily in 2048.
     AI_MAX_TOKENS = "2048"
@@ -75,7 +76,8 @@ variable "app_settings" {
 variable "app_secrets" {
   description = "Secret app environment. Terraform creates placeholders only; set real values with aws ssm put-parameter (they never enter the state)."
   type        = set(string)
-  default     = ["DB_URL", "GEMINI_API_KEY"]
+  # DATABASE_URL: PostgreSQL for users (Neon). JWT_SECRET: at least 32 random characters.
+  default = ["DB_URL", "GEMINI_API_KEY", "DATABASE_URL", "JWT_SECRET"]
 }
 
 variable "log_retention_days" {

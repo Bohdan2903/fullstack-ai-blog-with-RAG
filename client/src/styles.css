@@ -136,3 +136,39 @@ a.tag:hover { border-color: #bfd0f7; }
   .threads { position: static; }
   .thread-list { max-height: 30vh; }
 }
+
+/* Account area in the header and the auth pages */
+.topbar .account { display: flex; align-items: center; gap: 0.75rem; }
+.topbar .account a { text-decoration: none; color: var(--muted); }
+.topbar .account .user-name { font-weight: 600; }
+.badge {
+  font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.1rem 0.45rem;
+  border-radius: 999px; background: #fef3c7; color: #92400e; border: 1px solid #fde68a;
+}
+.app-loading { display: block; text-align: center; margin-top: 3rem; }
+.narrow { max-width: 420px; margin: 0 auto; }
+.field { display: grid; gap: 0.35rem; }
+.field label { font-weight: 500; }
+.field input {
+  font: inherit; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: #fff;
+}
+.field input[aria-invalid="true"] { border-color: var(--danger); }
+.field-error { color: var(--danger); font-size: 0.875rem; }
+.notice {
+  background: #f1f5f9; border: 1px solid var(--border); padding: 0.75rem 0.9rem; border-radius: 6px;
+}
+
+/* Email verification, password reset and Google sign-in (API_CONTRACT 0.1) */
+.verify-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem;
+  padding: 0.5rem 1.5rem; background: #fef9c3; border-bottom: 1px solid #fde68a; color: #713f12; font-size: 0.92rem;
+}
+.verify-banner .link-button { margin-top: 0; color: #92400e; font-weight: 600; }
+.verify-banner .meta { color: #713f12; }
+.meta-right { margin: -0.4rem 0 0; text-align: right; font-size: 0.9rem; }
+.auth-alt { display: grid; gap: 0.75rem; margin-top: 1rem; }
+.button-google {
+  width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  background: var(--card); color: var(--text); border: 1px solid var(--border);
+}
+.button-google:hover { background: #f3f4f6; }
