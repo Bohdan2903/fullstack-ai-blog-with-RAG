@@ -355,6 +355,7 @@ export function jsonLanguageModel(reply: unknown): MockLanguageModelV4 {
 export interface PostFixture {
   _id: string;
   author: string;
+  authorId?: string;
   title: string;
   content: string;
   picture?: string | null;

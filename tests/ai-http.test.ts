@@ -24,7 +24,7 @@ const token = await tokenFor();
 
 const POSTS = [
   { _id: '65a000000000000000000001', author: 'Ann', title: 'Cats', content: 'Cats sleep most of the day.' },
-  { _id: '65a000000000000000000002', author: 'Bob', title: 'Dogs', content: 'Dogs need daily walks.' },
+  { _id: '65a000000000000000000002', author: 'Bob', authorId: 'user-bob', title: 'Dogs', content: 'Dogs need daily walks.' },
   { _id: '65a000000000000000000003', author: 'Ann', title: 'Rust', content: 'Rust gives memory safety.' },
 ];
 const UNKNOWN_ID = '65b000000000000000000000';
@@ -133,9 +133,12 @@ describe('GET /api/ai/search', () => {
     assert.equal(typeof body.hits[0]?.score, 'number');
     assert.equal(typeof body.hits[0]?.snippet, 'string');
 
-    const filtered = await readJson<{ hits: { author: string }[] }>(await fetch(`${app.url}/api/ai/search?q=dogs%20cats%20rust&author=Bob`));
+    const filtered = await readJson<{ hits: { author: string; authorId: string }[] }>(
+      await fetch(`${app.url}/api/ai/search?q=dogs%20cats%20rust&authorId=user-bob`),
+    );
     assert.ok(filtered.hits.length >= 1);
-    assert.ok(filtered.hits.every((h) => h.author === 'Bob'));
+    assert.ok(filtered.hits.every((h) => h.authorId === 'user-bob' && h.author === 'Bob'));
+    assert.equal((await fetch(`${app.url}/api/ai/search?q=dogs&authorId=${encodeURIComponent('{"$ne":1}')}`)).status, 400);
   });
 
   test('a missing q or a bad limit returns 400', async () => {

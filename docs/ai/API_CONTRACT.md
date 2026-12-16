@@ -190,7 +190,7 @@ Chunk types the server emits (all part types are AI SDK UI message chunks):
 | `error` | error text, stream ends |
 | `finish` | message finished |
 
-Tool names used by the agent: `search_posts`, `get_post`, `posts_by_author`, `list_posts`. In the UI message, tool parts are typed `tool-<name>`.
+Tool names used by the agent: `search_posts`, `get_post`, `posts_by_author`, `list_posts`. Tool output names each post's author with its user id when it has one; `posts_by_author` takes `authorId` (exactly one user) or a name (every author using it). In the UI message, tool parts are typed `tool-<name>`.
 
 Errors before the stream starts: `400` (bad body), `503` (no key). Errors after the stream starts are sent as `error` chunks with a safe text: the rate-limit or busy message above, or "The answer could not be generated.".
 
@@ -229,14 +229,14 @@ Semantic search over chunks, no LLM. Used by the UI and the eval harness. Public
 Query parameters
 - `q`: string, required, 1 to 500 characters.
 - `limit`: integer, optional, 1 to 10, default `RAG_TOP_K` (4).
-- `author`: string, optional, pre-filter.
+- `authorId`: string, optional, pre-filter by the author's user id (letters, digits, `_`, `-`; otherwise `400`). Not by display name: names are neither unique nor protected, so a name filter could be matched by anyone using it.
 
 Response `200`
 ```json
 {
   "query": "vector index dimensions",
   "hits": [
-    { "postId": "65f0c1…", "title": "Vector search basics", "author": "Ada", "score": 0.82, "snippet": "…numDimensions must equal the embedding size…" }
+    { "postId": "65f0c1…", "title": "Vector search basics", "author": "Ada", "authorId": "1a92…", "score": 0.82, "snippet": "…numDimensions must equal the embedding size…" }
   ]
 }
 ```
@@ -314,12 +314,13 @@ One document per chunk.
   "postId": "65f0c1… (string of the post _id)",
   "title": "Vector search basics",
   "author": "Ada",
+  "authorId": "1a92… (the owner's user id; null for legacy posts)",
   "chunkIndex": 0,
   "text": "chunk text …",
   "embedding": [0.012, -0.034, "… 384 numbers in total"]
 }
 ```
-- `postId` is stored as a string (for the vector filter).
+- `postId` is stored as a string (for the vector filter). `authorId` is the filter field for the author; chunks indexed before it existed get it from `npm run ai:reindex`.
 - `embedding` is a `number[384]`, normalized.
 
 Indexes
@@ -329,7 +330,7 @@ Indexes
   "fields": [
     { "type": "vector", "path": "embedding", "numDimensions": 384, "similarity": "cosine" },
     { "type": "filter", "path": "postId" },
-    { "type": "filter", "path": "author" }
+    { "type": "filter", "path": "authorId" }
   ]
 }
 ```

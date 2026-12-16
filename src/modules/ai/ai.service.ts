@@ -147,14 +147,15 @@ class AiService {
     }
   }
 
-  async search(query: string, { limit, author }: { limit?: number; author?: string } = {}) {
+  async search(query: string, { limit, authorId }: { limit?: number; authorId?: string } = {}) {
     const deps = getAiDeps();
     const retriever = createRetriever({ vectorStore: deps.vectorStore, embeddings: deps.embeddings });
-    const hits = await retriever.search(query, { k: limit ?? getConfig().topK, author });
-    return hits.map(({ postId, title, author: a, score, snippet }) => ({
+    const hits = await retriever.search(query, { k: limit ?? getConfig().topK, authorId });
+    return hits.map(({ postId, title, author, authorId: id, score, snippet }) => ({
       postId,
       title,
-      author: a,
+      author,
+      authorId: id,
       score,
       snippet,
     }));

@@ -164,8 +164,12 @@ class AiController {
         limit = Number(req.query.limit);
         if (limit < 1 || limit > 10) return badRequest(res, 'limit must be between 1 and 10');
       }
-      const author = typeof req.query.author === 'string' && req.query.author ? req.query.author : undefined;
-      const hits = await AiService.search(q, { limit, author });
+      // By user id: display names are not unique, so a name filter could be matched by anyone.
+      const rawAuthorId = req.query.authorId;
+      if (rawAuthorId !== undefined && (typeof rawAuthorId !== 'string' || !/^[\w-]{1,64}$/.test(rawAuthorId))) {
+        return badRequest(res, 'authorId must be a user id');
+      }
+      const hits = await AiService.search(q, { limit, authorId: rawAuthorId || undefined });
       return res.json({ query: q, hits });
     } catch (err) {
       return handleError(res, err);
