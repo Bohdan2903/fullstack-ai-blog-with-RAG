@@ -1,32 +1,42 @@
-# Posts REST API with AI features
+# Posts: a full-stack blog with an AI agent
 
 [![CI](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml)
 [![Deploy](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/deploy.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/deploy.yml)
 
 **Live demo: https://bohdan29-blog.duckdns.org** (AWS EC2, deployed by GitHub Actions)
 
-A blog-posts REST API built with **Node.js**, **Express 5** and **MongoDB Atlas (Mongoose)**, extended into a small AI engineering project:
+A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **MongoDB Atlas**) with a **React** client, extended into a small AI engineering project and deployed to **AWS** by **GitHub Actions**. Readers browse posts by tag and page, and an **"Ask the blog"** agent answers questions about the posts with numbered citations.
 
-- **RAG** over the posts: chunking, local embeddings, Atlas Vector Search, semantic search
-- **"Ask the blog" agent** in **LangGraph.js**: rewrite, retrieve, grade, answer with tools, memory per thread
-- **Streaming chat** in the Vercel AI SDK UI message format (`useChat` compatible), with **saved chats** in a sidebar
-- **One-shot AI actions**: post summary and suggested tags
-- **Offline RAG evaluation**: hit rate at k and MRR, plus an optional answer-quality judge
+## Stack
 
-LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-lite-latest`, has a free tier). Embeddings run locally (`Xenova/all-MiniLM-L6-v2`), so indexing needs no API key at all.
+| Layer | Technologies |
+|---|---|
+| Backend | Node.js 22 (runs TypeScript directly, no build step) · Express 5 · Mongoose · MongoDB Atlas |
+| AI | LangGraph.js · LangChain.js · Vercel AI SDK 7 · Claude Opus 5.5 or Gemini (`LLM_PROVIDER`) · local embeddings with Transformers.js · Atlas Vector Search |
+| Frontend | React 19 · TypeScript · Vite · React Router · AI SDK `useChat` |
+| Quality | TypeScript 7 (`strict`) · `node:test` offline tests · offline RAG eval (hit rate at k, MRR) |
+| DevOps | Docker (multi-stage, arm64) · Caddy (HTTPS) · GitHub Actions CI/CD · Terraform · AWS EC2, ECR, IAM (OIDC), SSM Parameter Store, CloudWatch |
 
-## Summary
+## What's done
 
-This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It turns a follow-up into a standalone search query, retrieves matching chunks and grades them. Then it either answers from the excerpts with numbered citations, goes to its tools for questions that search cannot answer (posts by an author, lists of posts), or says honestly that the blog has no answer. The agent's memory is kept per thread in MongoDB, and every finished turn is also saved as a transcript, so chats appear in a sidebar and survive a page reload. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. The LLM is switchable between Claude and Gemini, and provider limits come back as clear `429`/`503` errors. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 127 offline tests check the API contract, the graph, saved chats and the exact request bodies sent to Claude and Gemini.
+**Blog**
+- Posts CRUD with image upload (type and size checked, stored behind a storage interface that is ready for S3)
+- Tags (up to 5 per post, filter by tag, tag counts) and pagination (`?page=&limit=&tag=`)
+- React UI: post list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags
 
-**Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · TypeScript · React 19 · Vite · node:test · Docker · Caddy · GitHub Actions · AWS (EC2, ECR, IAM OIDC, SSM, CloudWatch) · Terraform
+**AI**
+- **RAG**: every post is split into chunks, embedded locally and stored in Atlas Vector Search; the index follows every create, update and delete
+- **Agent** (LangGraph): rewrite the question → retrieve → grade → answer with citations, or use tools (posts by author, list, get post), or say the blog has no answer; memory per thread
+- **Streaming chat** in the AI SDK UI message format, with saved chats in a sidebar
+- **Spending guards** on the routes that call a model: kill switch (`AI_ENABLED`), daily limit counted in MongoDB, cooldown after a provider `429`, per-IP rate limit, token cap
 
-## What's inside
+**Engineering**
+- Feature modules (`src/modules/<feature>/`: routes → controller → service), shared HTTP errors and storage
+- The whole codebase in TypeScript (API, scripts, tests, client), type-checked in CI
+- Offline tests (no database, no LLM calls) and an offline RAG eval
+- Docker images, CI on every PR (typecheck, tests, client build, container smoke test), CD to EC2 on every merge to `master`, infrastructure as code in Terraform, secrets in SSM (never in GitHub or the images)
 
-- CRUD for posts (`author`, `title`, `content`, `picture`), with image upload via `express-fileupload`
-- Every create, update and delete keeps the vector index in sync (errors are logged, the response is unchanged)
-- AI endpoints under `/api/ai` (return `503` when the selected provider has no API key; posts CRUD keeps working)
-- Feature modules under `src/modules/` (posts, ai), each layered router → controller → service → model; the AI engine is split into `rag/`, `agent/` and `repos/`
+LLM: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-lite-latest`, free tier; the live demo uses it). Embeddings run locally (`Xenova/all-MiniLM-L6-v2`), so indexing and search need no API key.
 
 ## Architecture
 
@@ -42,7 +52,7 @@ flowchart LR
   G -->|tools: get_post, posts_by_author, list_posts, search_posts| M
   G <-->|memory per threadId| CK[(MongoDB checkpoints)]
   AS -->|transcript per turn| TH[(chat_threads: saved chats for the UI)]
-  G -->|stream.js: UI message chunks| C
+  G -->|stream.ts: UI message chunks| C
 ```
 
 Agent graph:
@@ -64,11 +74,11 @@ flowchart TD
 
 | Step | What happens | Code |
 |---|---|---|
-| Chunking | Each post's content is split with `RecursiveCharacterTextSplitter`: 800 characters, overlap 100, so a fact on a chunk border is not lost. The title is prepended to every chunk before embedding, so short posts still match on their topic | `src/modules/ai/rag/chunking.js` |
-| Embeddings | Every chunk becomes a 384-number vector with `Xenova/all-MiniLM-L6-v2`, run locally through Transformers.js: no API key, no cost, works offline in tests | `src/modules/ai/rag/embeddings.js` |
-| Vector store | Chunks with their vectors and `postId`, `title`, `author` go to the `post_chunks` collection. **MongoDB Atlas Vector Search** keeps an ANN index on the `embedding` field (cosine similarity, 384 dimensions) with `postId` and `author` as filter fields | `src/modules/ai/rag/vectorStore.js`, `scripts/create-index.js` |
-| Index sync | `PostService` re-indexes a post after create and update and removes its chunks after delete. A failure is logged, never fails the CRUD response; `npm run ai:reindex` repairs drift | `src/modules/posts/posts.service.ts`, `src/modules/ai/rag/indexer.js` |
-| Retrieval | The question is embedded the same way and sent as a `$vectorSearch` aggregation stage (top k by meaning, not by keywords). Chunks are grouped so each post appears once, with its best score | `src/modules/ai/rag/retriever.js` |
+| Chunking | Each post's content is split with `RecursiveCharacterTextSplitter`: 800 characters, overlap 100, so a fact on a chunk border is not lost. The title is prepended to every chunk before embedding, so short posts still match on their topic | `src/modules/ai/rag/chunking.ts` |
+| Embeddings | Every chunk becomes a 384-number vector with `Xenova/all-MiniLM-L6-v2`, run locally through Transformers.js: no API key, no cost, works offline in tests | `src/modules/ai/rag/embeddings.ts` |
+| Vector store | Chunks with their vectors and `postId`, `title`, `author` go to the `post_chunks` collection. **MongoDB Atlas Vector Search** keeps an ANN index on the `embedding` field (cosine similarity, 384 dimensions) with `postId` and `author` as filter fields | `src/modules/ai/rag/vectorStore.ts`, `scripts/create-index.ts` |
+| Index sync | `PostService` re-indexes a post after create and update and removes its chunks after delete. A failure is logged, never fails the CRUD response; `npm run ai:reindex` repairs drift | `src/modules/posts/posts.service.ts`, `src/modules/ai/rag/indexer.ts` |
+| Retrieval | The question is embedded the same way and sent as a `$vectorSearch` aggregation stage (top k by meaning, not by keywords). Chunks are grouped so each post appears once, with its best score | `src/modules/ai/rag/retriever.ts` |
 
 Why semantic search: "zero results without an error" finds a post that says "the index dimensions do not match the model", though the two share no keywords. `GET /api/ai/search` exposes this step alone, without an LLM.
 
@@ -86,7 +96,7 @@ Answers cite sources as `[n]`. Citations to posts the agent never read are remov
 
 ### 3. Streaming, memory and saved chats
 
-- `src/modules/ai/agent/stream.js` turns the LangGraph stream into the Vercel AI SDK UI message stream (SSE): graph steps (`data-step`), answer text, tool calls with their input and output, and the sources. The React page reads it with `useChat`.
+- `src/modules/ai/agent/stream.ts` turns the LangGraph stream into the Vercel AI SDK UI message stream (SSE): graph steps (`data-step`), answer text, tool calls with their input and output, and the sources. The React page reads it with `useChat`.
 - **Agent memory**: LangGraph's `MongoDBSaver` checkpointer stores the full message history per `threadId` (collections `checkpoints`, `checkpoint_writes`), including thinking blocks and tool calls that the model needs to continue.
 - **Saved chats**: after each finished turn the question, the answer and its sources are written to `chat_threads`. This transcript is a stable read model for the UI: the sidebar lists chats, `/ask/:threadId` reloads one, and deleting a chat removes the transcript and the agent memory together.
 
@@ -94,20 +104,20 @@ Answers cite sources as `[n]`. Citations to posts the agent never read are remov
 
 | Technique | Where |
 |---|---|
-| Retrieval-augmented generation with grounded citations | `src/modules/ai/rag/retriever.js`, `src/modules/ai/agent/graph.js`, `src/modules/ai/agent/prompts.js` |
+| Retrieval-augmented generation with grounded citations | `src/modules/ai/rag/retriever.ts`, `src/modules/ai/agent/graph.ts`, `src/modules/ai/agent/prompts.ts` |
 | Query rewriting for follow-ups | `rewrite` node |
 | Relevance grading and routing (answer, tools, not found) | `grade` node |
-| Tool calling in a capped loop | `src/modules/ai/agent/tools.js`, `ToolNode`, `AI_MAX_STEPS` |
+| Tool calling in a capped loop | `src/modules/ai/agent/tools.ts`, `ToolNode`, `AI_MAX_STEPS` |
 | Structured output with JSON Schema (Zod) | grade, rewrite (`withStructuredOutput(..., { method: "jsonSchema" })`), summary and tags (`Output.object`) |
 | Conversation memory per thread | `MongoDBSaver` |
 | Token streaming in a standard UI protocol | `@ai-sdk/langchain` `toUIMessageStream`, `useChat` |
-| Prompt-injection defence: post text is data, never instructions | `src/modules/ai/agent/prompts.js`, demo post 6 |
-| Provider abstraction: Claude or Gemini by one env var | `src/modules/ai/agent/models.js`, `src/modules/ai/agent/languageModel.js` |
-| Provider errors mapped to `429`/`503`/`502`; raw upstream text only logged | `src/modules/ai/errors.js` |
-| Cost bounds: step cap, top k, max tokens, one retry on Gemini | `src/modules/ai/config.js`, `src/modules/ai/agent/models.js` |
-| Retrieval evaluation: hit rate at k, MRR, optional LLM-as-judge | `scripts/eval-rag.js` |
-| Offline tests through dependency injection (fake models, in-memory stores) | `src/modules/ai/container.js`, `tests/fakes.js` |
-| Contract tests on the raw request bodies sent to Claude and Gemini | `tests/request-body.test.js`, `tests/gemini.test.js` |
+| Prompt-injection defence: post text is data, never instructions | `src/modules/ai/agent/prompts.ts`, demo post 6 |
+| Provider abstraction: Claude or Gemini by one env var | `src/modules/ai/agent/models.ts`, `src/modules/ai/agent/languageModel.ts` |
+| Provider errors mapped to `429`/`503`/`502`; raw upstream text only logged | `src/modules/ai/errors.ts` |
+| Cost bounds: step cap, top k, max tokens, one retry on Gemini | `src/modules/ai/config.ts`, `src/modules/ai/agent/models.ts` |
+| Retrieval evaluation: hit rate at k, MRR, optional LLM-as-judge | `scripts/eval-rag.ts` |
+| Offline tests through dependency injection (fake models, in-memory stores) | `src/modules/ai/container.ts`, `tests/fakes.ts` |
+| Contract tests on the raw request bodies sent to Claude and Gemini | `tests/providers.test.ts` |
 
 Full design: `docs/ai/ARCHITECTURE.md`. Requirements and acceptance criteria: `docs/ai/REQUIREMENTS.md`. HTTP contract: `docs/ai/API_CONTRACT.md`.
 
@@ -150,11 +160,11 @@ Requires Node.js 22.18+ (`nvm use` picks the version from `.nvmrc`). Node runs t
 
 ### TypeScript
 
-The backend is moving from JavaScript to TypeScript one layer at a time; `.js` and `.ts` files live side by side until it is done (`allowJs` in `tsconfig.json`).
+The whole project is TypeScript: the API (`src/`), the scripts, the tests and the React client (`client/`).
 
 - **No build step**: Node 22.18+ strips the types and runs `src/index.ts` as is, locally, in tests and in the Docker image. Only syntax Node can strip is allowed (`erasableSyntaxOnly`: no enums, namespaces or constructor parameter properties), and imports name the real file (`./app.ts`).
-- **Type checking**: `tsc --noEmit` (TypeScript 7) with `strict` and `noUncheckedIndexedAccess`, as a CI step before the tests.
-- **Done**: the entry point, `app`, `routes`, `config/`, `shared/` and the posts module. **Next**: `src/modules/ai/` (first `rag/` and `repos/`, then `agent/` and the AI routes, controller and service), the tests, then the React client.
+- **Type checking**: `tsc --noEmit` (TypeScript 7) with `strict` and `noUncheckedIndexedAccess`, as a CI step before the tests. The client has its own `client/tsconfig.json`; `npm run build` there type-checks before Vite bundles, so a type error fails CI and the web image.
+- **Shared shapes**: the AI module's domain types are in `src/modules/ai/types.ts`; the client's view of the REST responses is in `client/src/types.ts` (from `docs/ai/API_CONTRACT.md`).
 
 ```bash
 npm install
@@ -233,12 +243,12 @@ With `aws login` credentials, Terraform may need them exported first: `eval "$(a
 
 ### Choosing the LLM
 
-The agent and the one-shot actions run on the provider set by `LLM_PROVIDER`. Only `src/modules/ai/agent/models.js` (LangChain) and `src/modules/ai/agent/languageModel.js` (AI SDK) know about providers; the graph, RAG, streaming and client are provider-agnostic.
+The agent and the one-shot actions run on the provider set by `LLM_PROVIDER`. Only `src/modules/ai/agent/models.ts` (LangChain) and `src/modules/ai/agent/languageModel.ts` (AI SDK) know about providers; the graph, RAG, streaming and client are provider-agnostic.
 
 | Provider | `.env` | Cost | Notes |
 |---|---|---|---|
-| Claude | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...` | paid | Default. Opus 5.5 rules (no sampling params, effort instead of a thinking budget) are covered by `tests/request-body.test.js` |
-| Gemini | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...` | free tier with rate limits | Key at [Google AI Studio](https://aistudio.google.com/apikey). Covered by `tests/gemini.test.js`. On the free tier Google may use prompts to improve its products, so do not send private data |
+| Claude | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...` | paid | Default. Opus 5.5 rules (no sampling params, effort instead of a thinking budget) are covered by `tests/providers.test.ts` |
+| Gemini | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...` | free tier with rate limits | Key at [Google AI Studio](https://aistudio.google.com/apikey). Covered by `tests/providers.test.ts`. On the free tier Google may use prompts to improve its products, so do not send private data |
 
 Run `npm run ai:eval -- --llm` with each provider to compare answer quality on the same cases (it spends API quota).
 

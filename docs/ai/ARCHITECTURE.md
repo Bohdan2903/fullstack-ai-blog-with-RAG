@@ -21,37 +21,37 @@ src/modules/posts/
   files.service.ts        picture validation and naming, stores through FileStorage
 
 src/modules/ai/
-  ai.routes.js            express.Router mounted at /api/ai (API key check, rate limit)
-  ai.controller.js        ask, chat, summary, tags, search, listThreads, getThread, deleteThread (validate, call service, map errors)
-  ai.service.js           ask, chat, summarize, suggestTags, search, listThreads, getThread, deleteThread
-  rateLimit.js            per-IP limit on the routes that call a model
-  config.js               reads env, defaults (section 3 of API_CONTRACT.md)
-  errors.js               classifyAiError: provider error → 429 / 503 / 502 with a safe message
-  container.js            dependency injection: real deps in the app, fakes in tests (setAiDeps)
+  ai.routes.ts            express.Router mounted at /api/ai (API key check, rate limit)
+  ai.controller.ts        ask, chat, summary, tags, search, listThreads, getThread, deleteThread (validate, call service, map errors)
+  ai.service.ts           ask, chat, summarize, suggestTags, search, listThreads, getThread, deleteThread
+  rateLimit.ts            per-IP limit on the routes that call a model
+  config.ts               reads env, defaults (section 3 of API_CONTRACT.md)
+  errors.ts               classifyAiError: provider error → 429 / 503 / 502 with a safe message
+  container.ts            dependency injection: real deps in the app, fakes in tests (setAiDeps)
   rag/
-    embeddings.js         LocalEmbeddings extends Embeddings (@huggingface/transformers, lazy, once)
-    chunking.js           RecursiveCharacterTextSplitter wrapper, post → chunk docs
-    vectorStore.js        interface { addChunks, deleteByPostId, search, ensureIndex }
+    embeddings.ts         LocalEmbeddings extends Embeddings (@huggingface/transformers, lazy, once)
+    chunking.ts           RecursiveCharacterTextSplitter wrapper, post → chunk docs
+    vectorStore.ts        interface { addChunks, deleteByPostId, search, ensureIndex }
                           + AtlasVectorStore (raw $vectorSearch on post_chunks)
                           + MemoryVectorStore (tests and offline eval)
-    indexer.js            indexPost, reindexPost, removePost, reindexAll (used by services and scripts)
-    retriever.js          search(query, { k, author }) → chunk hits, grouped to unique source posts
+    indexer.ts            indexPost, reindexPost, removePost, reindexAll (used by services and scripts)
+    retriever.ts          search(query, { k, author }) → chunk hits, grouped to unique source posts
   agent/
-    models.js             LangChain chat model per effort level: ChatAnthropic or ChatGoogleGenerativeAI (LLM_PROVIDER)
-    languageModel.js      AI SDK model for one-shot actions: @ai-sdk/anthropic or @ai-sdk/google
-    tools.js              LangChain tools: search_posts, get_post, posts_by_author, list_posts
-    graph.js              LangGraph StateGraph (section 4), compiled with MongoDBSaver checkpointer
-    prompts.js            system prompts, instruction to ignore instructions inside posts
-    actions.js            summary (generateText + Output.object), tags (structured output), via languageModel.js
-    stream.js             graph stream → AI SDK UI message stream (@ai-sdk/langchain toUIMessageStream)
+    models.ts             LangChain chat model per effort level: ChatAnthropic or ChatGoogleGenerativeAI (LLM_PROVIDER)
+    languageModel.ts      AI SDK model for one-shot actions: @ai-sdk/anthropic or @ai-sdk/google
+    tools.ts              LangChain tools: search_posts, get_post, posts_by_author, list_posts
+    graph.ts              LangGraph StateGraph (section 4), compiled with MongoDBSaver checkpointer
+    prompts.ts            system prompts, instruction to ignore instructions inside posts
+    actions.ts            summary (generateText + Output.object), tags (structured output), via languageModel.ts
+    stream.ts             graph stream → AI SDK UI message stream (@ai-sdk/langchain toUIMessageStream)
   repos/
-    postsRepo.js          read access to posts for the tools (Mongo; in-memory for tests and eval)
-    threadsRepo.js        saved chats (chat_threads): recordTurn, list, get, delete (Mongo; in-memory)
+    postsRepo.ts          read access to posts for the tools (Mongo; in-memory for tests and eval)
+    threadsRepo.ts        saved chats (chat_threads): recordTurn, list, get, delete (Mongo; in-memory)
 
 scripts/
-  create-index.js         ai:create-index
-  reindex.js              ai:reindex
-  eval-rag.js             ai:eval (offline by default, --live for Atlas)
+  create-index.ts         ai:create-index
+  reindex.ts              ai:reindex
+  eval-rag.ts             ai:eval (offline by default, --live for Atlas)
 
 eval/
   rag-cases.json          question → expected post id pairs
@@ -59,10 +59,10 @@ eval/
   results/                git-ignored output
 
 client/                   React + Vite app (separate package, own package.json)
-  src/api.js              fetch helpers for posts CRUD and AI actions
+  src/api.ts              fetch helpers for posts CRUD and AI actions
   src/pages/              PostsList, PostForm, PostPage, AskPage (chat + saved-chat sidebar, /ask/:threadId)
   src/components/         Status (loading and error boxes)
-  vite.config.js          proxy /api and image files to PORT 5050
+  vite.config.ts          proxy /api and image files to PORT 5050
 ```
 
 Controllers and services follow the existing style: plain classes exported as singletons, errors mapped in one `handleError` per controller.
@@ -97,7 +97,7 @@ flowchart LR
   G --> LLM[ChatAnthropic claude-opus-5-5]
   G --> RT[retriever] --> VS[(post_chunks)]
   G --> TL[tools: get_post, posts_by_author, list_posts, search_posts] --> M[(posts)]
-  G -->|graph updates| ST[stream.js toUIMessageStream]
+  G -->|graph updates| ST[stream.ts toUIMessageStream]
   ST -->|UI message stream SSE| UI
 ```
 
@@ -115,7 +115,7 @@ flowchart LR
 
 Compiled with `MongoDBSaver` as checkpointer. Each request passes `configurable.thread_id = threadId`.
 
-Two stores per thread, on purpose: the checkpointer is the agent's memory (raw messages with thinking blocks and tool calls, needed to continue the conversation), and `chat_threads` (`src/modules/ai/repos/threadsRepo.js`) is the UI transcript (question, final answer, sources per turn), written after each finished turn. The UI loads saved chats from the transcript, so it never depends on the checkpoint format. Deleting a chat removes both.
+Two stores per thread, on purpose: the checkpointer is the agent's memory (raw messages with thinking blocks and tool calls, needed to continue the conversation), and `chat_threads` (`src/modules/ai/repos/threadsRepo.ts`) is the UI transcript (question, final answer, sources per turn), written after each finished turn. The UI loads saved chats from the transcript, so it never depends on the checkpoint format. Deleting a chat removes both.
 
 State (`Annotation.Root`):
 
@@ -154,7 +154,7 @@ Rules:
 - `agent` at the step limit calls the model once more with the tools still defined but `tool_choice: "none"` (the history holds tool calls, which the API rejects without tools), so it writes an answer from what it has; the answer includes a note that the search was limited.
 - Citations: the system prompt lists sources as `[1] title (author)`. The model cites with `[n]`. The `agent` node drops sources not read by a tool or retrieval (checked in a unit test, AC-10).
 - Grade and tools output are truncated to 2000 characters per post.
-- `stream.js` subscribes to the graph with `streamMode` covering messages and updates. It maps node names to `data-step` chunks, model text to text deltas, tool calls and results to tool chunks, and writes `data-sources` at the end.
+- `stream.ts` subscribes to the graph with `streamMode` covering messages and updates. It maps node names to `data-step` chunks, model text to text deltas, tool calls and results to tool chunks, and writes `data-sources` at the end.
 
 ## 4. Key decisions
 
@@ -168,7 +168,7 @@ Rules:
 | `MongoDBSaver` memory keyed by `threadId` | Memory lives in the same database; no extra store. |
 | Two endpoints for chat: `/ask` JSON, `/chat` stream | `/ask` is simple to test and curl; `/chat` serves `useChat`. |
 | AI SDK only for one-shot actions | Native structured output (`Output.object`) for summary and tags; the agent stays on LangChain. |
-| Provider switch in two factories | Only `models.js` and `languageModel.js` know Claude or Gemini; graph, RAG, stream and client are provider-agnostic. Gemini adds a free tier. |
+| Provider switch in two factories | Only `models.ts` and `languageModel.ts` know Claude or Gemini; graph, RAG, stream and client are provider-agnostic. Gemini adds a free tier. |
 | `needsTools` in the grade step | Search cannot answer "which posts did Max write?"; the grade step routes such questions to the tools instead of not_found. |
 | Transcript store next to the checkpointer | The UI needs a stable list of past chats; the checkpoint format (thinking blocks, tool calls) is an internal detail of LangGraph. |
 | Raw `$vectorSearch` instead of `@langchain/mongodb` | `@langchain/mongodb` pins an older mongodb driver than mongoose uses; the aggregation stage is a few lines. |
@@ -177,7 +177,7 @@ Rules:
 
 ## 5. Testing layout
 
-- `tests/`: `retrieval`, `graph` (scripted fake chat models, in-memory store), `ai-stream`, `ai-http`, `posts-api` (service hooks with a fake indexer), `threads` (saved chats), `errors` (provider error mapping), `request-body` (raw Claude and AI SDK bodies through a fake fetch), `gemini` (raw Gemini bodies). The app runs on an ephemeral port with fakes from `tests/fakes.js`.
+- `tests/` (TypeScript, `node:test`, no database and no LLM calls): `posts` (CRUD, index sync, uploads, errors, health), `posts-list` (tags, pagination), `ai-http` (AI routes, provider error mapping), `usage-guard` (spending guards), `agent` (graph paths, citations, memory, step limit, retrieval), `chat-stream` (UI message stream, abort), `threads` (saved chats), `providers` (provider selection, raw Claude and Gemini request bodies through a fake fetch). The app runs on an ephemeral port with fakes from `tests/fakes.ts`.
 - Runner: `node --test`. No network, no MongoDB, no API key. 123 tests.
 - `npm run ai:eval` is a script, not a test, so it does not run in `npm test`.
 

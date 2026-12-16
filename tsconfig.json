@@ -22,9 +22,6 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
 
-    // During the migration .js and .ts live side by side; .js files are not type-checked yet.
-    "allowJs": true,
-    "checkJs": false,
     "resolveJsonModule": true
   },
   "include": ["src/**/*", "scripts/**/*", "tests/**/*"],

@@ -1,0 +1,160 @@
+import { getAiDeps } from './container.ts';
+import { buildGraph, turnInput } from './agent/graph.ts';
+import { createChatUIStream } from './agent/stream.ts';
+import { summarizePost, suggestTags } from './agent/actions.ts';
+import { createRetriever } from './rag/retriever.ts';
+import { getConfig } from './config.ts';
+import { classifyAiError } from './errors.ts';
+import { noteProviderStatus } from './usageGuard.ts';
+import type { PostView, Source, Turn } from './types.ts';
+
+// Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502.
+export class UpstreamError extends Error {
+  status: number;
+
+  constructor(message: string, cause: unknown, status = 502) {
+    super(message, { cause });
+    this.name = 'UpstreamError';
+    this.status = status;
+  }
+}
+
+const upstream = (err: unknown): UpstreamError => {
+  if (err instanceof UpstreamError) return err;
+  const { status, message } = classifyAiError(err);
+  noteProviderStatus(status);
+  return new UpstreamError(message, err, status);
+};
+
+// One log line per AI request: route, thread, steps and duration. No post content, no key.
+function logAi(route: string, { threadId, steps, startedAt }: { threadId?: string; steps?: number; startedAt: number }) {
+  const ms = Date.now() - startedAt;
+  console.log(`[ai] ${route} thread=${threadId ?? '-'} steps=${steps ?? '-'} ms=${ms}`);
+}
+
+// Saves a finished turn to the UI transcript. Best effort: a failure is logged and never fails
+// the answer the user already has.
+async function recordTurn(threadId: string | undefined, turn: { question: string; answer: string; sources: Source[] }) {
+  if (!threadId || !turn.answer) return;
+  try {
+    await getAiDeps().threads.recordTurn(threadId, turn);
+  } catch (err) {
+    console.error('[ai] saving chat transcript failed:', err instanceof Error ? err.message : err);
+  }
+}
+
+// One transcript turn as two AI SDK UI messages, so useChat can show a saved chat as is.
+function turnToUIMessages(threadId: string, turn: Turn, i: number) {
+  return [
+    { id: `${threadId}-u${i}`, role: 'user' as const, parts: [{ type: 'text' as const, text: turn.question }] },
+    {
+      id: `${threadId}-a${i}`,
+      role: 'assistant' as const,
+      parts: [
+        { type: 'text' as const, text: turn.answer },
+        { type: 'data-sources' as const, data: { sources: turn.sources } },
+      ],
+    },
+  ];
+}
+
+class AiService {
+  // Without a threadId the question is one-off: the graph runs without the checkpointer, so nothing
+  // is stored for it. `signal` stops the run when the client disconnects.
+  async ask(question: string, threadId?: string, { signal }: { signal?: AbortSignal } = {}) {
+    const startedAt = Date.now();
+    let state: { steps: number; answer: string; sources: Source[] };
+    try {
+      const graph = await buildGraph(getAiDeps(), { memory: Boolean(threadId) });
+      const config = threadId ? { configurable: { thread_id: threadId }, signal } : { signal };
+      state = await graph.invoke(turnInput(question), config);
+    } catch (err) {
+      throw upstream(err);
+    }
+    logAi('ask', { threadId, steps: state.steps, startedAt });
+    const sources = state.sources.map(({ postId, title, author }) => ({ postId, title, author }));
+    await recordTurn(threadId, { question, answer: state.answer, sources });
+    return { answer: state.answer, sources };
+  }
+
+  // Returns a UI message stream for one chat turn. Errors after this point become `error` chunks.
+  async chat(threadId: string, question: string, { signal }: { signal?: AbortSignal } = {}) {
+    const startedAt = Date.now();
+    let graph: Awaited<ReturnType<typeof buildGraph>>;
+    try {
+      graph = await buildGraph(getAiDeps());
+    } catch (err) {
+      throw upstream(err);
+    }
+    return createChatUIStream({
+      graph,
+      threadId,
+      question,
+      signal,
+      onDone: async ({ steps, answer, sources }) => {
+        logAi('chat', { threadId, steps, startedAt });
+        await recordTurn(threadId, { question, answer, sources });
+      },
+    });
+  }
+
+  async listThreads() {
+    return getAiDeps().threads.list(50);
+  }
+
+  // A saved chat as UI messages, or null if the thread is unknown.
+  async getThread(threadId: string) {
+    const thread = await getAiDeps().threads.get(threadId);
+    if (!thread) return null;
+    return {
+      threadId: thread.threadId,
+      title: thread.title,
+      updatedAt: thread.updatedAt,
+      messages: thread.turns.flatMap((turn, i) => turnToUIMessages(thread.threadId, turn, i)),
+    };
+  }
+
+  // Deletes the transcript and the agent's memory for the thread. True if the transcript existed.
+  async deleteThread(threadId: string) {
+    const deps = getAiDeps();
+    const existed = await deps.threads.delete(threadId);
+    try {
+      const checkpointer = await deps.checkpointer;
+      await checkpointer.deleteThread(threadId);
+    } catch (err) {
+      console.error('[ai] deleting agent memory failed:', err instanceof Error ? err.message : err);
+    }
+    return existed;
+  }
+
+  async summarize(post: PostView) {
+    try {
+      return await summarizePost(post, { languageModel: getAiDeps().languageModel });
+    } catch (err) {
+      throw upstream(err);
+    }
+  }
+
+  async suggestTags(post: PostView) {
+    try {
+      return await suggestTags(post, { languageModel: getAiDeps().languageModel });
+    } catch (err) {
+      throw upstream(err);
+    }
+  }
+
+  async search(query: string, { limit, author }: { limit?: number; author?: string } = {}) {
+    const deps = getAiDeps();
+    const retriever = createRetriever({ vectorStore: deps.vectorStore, embeddings: deps.embeddings });
+    const hits = await retriever.search(query, { k: limit ?? getConfig().topK, author });
+    return hits.map(({ postId, title, author: a, score, snippet }) => ({
+      postId,
+      title,
+      author: a,
+      score,
+      snippet,
+    }));
+  }
+}
+
+export default new AiService();

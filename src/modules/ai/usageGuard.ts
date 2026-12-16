@@ -1,10 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getConfig } from './config.js';
-import { getAiDeps } from './container.js';
-import { RATE_LIMIT } from './errors.js';
+import { getConfig } from './config.ts';
+import { getAiDeps } from './container.ts';
+import { RATE_LIMIT } from './errors.ts';
 
 // Spending guards for the routes that call a model (ask, chat, summary, tags). Search uses local
-// embeddings only and is never guarded. Order in ai.routes.js:
+// embeddings only and is never guarded. Order in ai.routes.ts:
 //   aiEnabledGuard -> API key check -> providerCooldownGuard -> per-IP rate limit -> dailyLimitGuard
 // The daily counter is last, so a request refused by an earlier guard is not counted.
 
@@ -27,7 +27,7 @@ export function aiEnabledGuard(req: Request, res: Response, next: NextFunction) 
 
 let cooldownUntil = 0;
 
-// Called wherever a provider error is classified (ai.service.js, agent/stream.js).
+// Called wherever a provider error is classified (ai.service.ts, agent/stream.ts).
 export function noteProviderStatus(status: number) {
   if (status !== 429) return;
   const seconds = getConfig().quotaCooldownSeconds;
