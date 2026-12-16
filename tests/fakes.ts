@@ -46,6 +46,7 @@ const AI_ENV_KEYS = [
   'AI_RATE_LIMIT_PER_MINUTE',
   'AI_ENABLED',
   'AI_DAILY_LIMIT',
+  'AI_USER_DAILY_LIMIT',
   'AI_QUOTA_COOLDOWN_SECONDS',
   'AUTH_RATE_LIMIT_PER_MINUTE',
   'REFRESH_TOKEN_DAYS',
@@ -67,6 +68,8 @@ export function setEnv(values: EnvValues): () => void {
   };
 }
 
+export const TEST_JWT_SECRET = 'test-jwt-secret-that-is-at-least-32-characters';
+
 // Clean env for each test: a fake AI key, a test JWT key, cheap bcrypt, default limits, nothing
 // inherited from the shell.
 export function baseEnv(overrides: EnvValues = {}): () => void {
@@ -74,7 +77,7 @@ export function baseEnv(overrides: EnvValues = {}): () => void {
   return setEnv({
     ...cleared,
     ANTHROPIC_API_KEY: 'test-key',
-    JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-characters',
+    JWT_SECRET: TEST_JWT_SECRET,
     BCRYPT_COST: 4,
     ...overrides,
   });
@@ -87,9 +90,15 @@ export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', rol
 export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob' };
 export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root' };
 
-// A valid access token for the user (signed with the test JWT_SECRET from baseEnv).
-export function tokenFor(user: AuthUser = ALICE): Promise<string> {
-  return signAccessToken(user);
+// A valid access token for the user, signed with the JWT_SECRET that baseEnv sets. It works
+// outside a test too (e.g. at the top of a file), so the key is set just for the signing.
+export async function tokenFor(user: AuthUser = ALICE): Promise<string> {
+  const restore = setEnv({ JWT_SECRET: TEST_JWT_SECRET });
+  try {
+    return await signAccessToken(user);
+  } finally {
+    restore();
+  }
 }
 
 // An in-memory PostgreSQL (PGlite) with the real migrations applied, installed as the app's

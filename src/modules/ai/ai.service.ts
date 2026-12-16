@@ -34,10 +34,10 @@ function logAi(route: string, { threadId, steps, startedAt }: { threadId?: strin
 
 // Saves a finished turn to the UI transcript. Best effort: a failure is logged and never fails
 // the answer the user already has.
-async function recordTurn(threadId: string | undefined, turn: { question: string; answer: string; sources: Source[] }) {
+async function recordTurn(userId: string, threadId: string | undefined, turn: { question: string; answer: string; sources: Source[] }) {
   if (!threadId || !turn.answer) return;
   try {
-    await getAiDeps().threads.recordTurn(threadId, turn);
+    await getAiDeps().threads.recordTurn(userId, threadId, turn);
   } catch (err) {
     console.error('[ai] saving chat transcript failed:', err instanceof Error ? err.message : err);
   }
@@ -58,27 +58,31 @@ function turnToUIMessages(threadId: string, turn: Turn, i: number) {
   ];
 }
 
+// The agent's memory key for a user's thread. Thread ids come from the client, so the user id is
+// part of the key: nobody can continue (or read) another user's conversation by sending its id.
+export const memoryKey = (userId: string, threadId: string) => `${userId}:${threadId}`;
+
 class AiService {
   // Without a threadId the question is one-off: the graph runs without the checkpointer, so nothing
   // is stored for it. `signal` stops the run when the client disconnects.
-  async ask(question: string, threadId?: string, { signal }: { signal?: AbortSignal } = {}) {
+  async ask(userId: string, question: string, threadId?: string, { signal }: { signal?: AbortSignal } = {}) {
     const startedAt = Date.now();
     let state: { steps: number; answer: string; sources: Source[] };
     try {
       const graph = await buildGraph(getAiDeps(), { memory: Boolean(threadId) });
-      const config = threadId ? { configurable: { thread_id: threadId }, signal } : { signal };
+      const config = threadId ? { configurable: { thread_id: memoryKey(userId, threadId) }, signal } : { signal };
       state = await graph.invoke(turnInput(question), config);
     } catch (err) {
       throw upstream(err);
     }
     logAi('ask', { threadId, steps: state.steps, startedAt });
     const sources = state.sources.map(({ postId, title, author }) => ({ postId, title, author }));
-    await recordTurn(threadId, { question, answer: state.answer, sources });
+    await recordTurn(userId, threadId, { question, answer: state.answer, sources });
     return { answer: state.answer, sources };
   }
 
   // Returns a UI message stream for one chat turn. Errors after this point become `error` chunks.
-  async chat(threadId: string, question: string, { signal }: { signal?: AbortSignal } = {}) {
+  async chat(userId: string, threadId: string, question: string, { signal }: { signal?: AbortSignal } = {}) {
     const startedAt = Date.now();
     let graph: Awaited<ReturnType<typeof buildGraph>>;
     try {
@@ -88,23 +92,23 @@ class AiService {
     }
     return createChatUIStream({
       graph,
-      threadId,
+      threadId: memoryKey(userId, threadId),
       question,
       signal,
       onDone: async ({ steps, answer, sources }) => {
         logAi('chat', { threadId, steps, startedAt });
-        await recordTurn(threadId, { question, answer, sources });
+        await recordTurn(userId, threadId, { question, answer, sources });
       },
     });
   }
 
-  async listThreads() {
-    return getAiDeps().threads.list(50);
+  async listThreads(userId: string) {
+    return getAiDeps().threads.list(userId, 50);
   }
 
   // A saved chat as UI messages, or null if the thread is unknown.
-  async getThread(threadId: string) {
-    const thread = await getAiDeps().threads.get(threadId);
+  async getThread(userId: string, threadId: string) {
+    const thread = await getAiDeps().threads.get(userId, threadId);
     if (!thread) return null;
     return {
       threadId: thread.threadId,
@@ -115,12 +119,12 @@ class AiService {
   }
 
   // Deletes the transcript and the agent's memory for the thread. True if the transcript existed.
-  async deleteThread(threadId: string) {
+  async deleteThread(userId: string, threadId: string) {
     const deps = getAiDeps();
-    const existed = await deps.threads.delete(threadId);
+    const existed = await deps.threads.delete(userId, threadId);
     try {
       const checkpointer = await deps.checkpointer;
-      await checkpointer.deleteThread(threadId);
+      await checkpointer.deleteThread(memoryKey(userId, threadId));
     } catch (err) {
       console.error('[ai] deleting agent memory failed:', err instanceof Error ? err.message : err);
     }

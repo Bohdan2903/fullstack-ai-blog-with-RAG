@@ -47,6 +47,9 @@ export function getConfig() {
     aiEnabled: (process.env.AI_ENABLED ?? '').trim().toLowerCase() !== 'false',
     // Model-calling requests per UTC day for the whole app, counted in MongoDB. 0 turns it off.
     dailyLimit: Math.max(0, int('AI_DAILY_LIMIT', 200)),
+    // Model-calling requests per UTC day for one user, so one account cannot use up the app-wide
+    // limit. 0 turns it off.
+    userDailyLimit: Math.max(0, int('AI_USER_DAILY_LIMIT', 30)),
     // After the provider answers 429 (rate limit or used-up free quota), model routes answer 429
     // themselves for this long instead of sending requests that would be refused.
     quotaCooldownSeconds: Math.max(0, int('AI_QUOTA_COOLDOWN_SECONDS', 300)),
