@@ -48,7 +48,7 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 
 ### 0.2 Admin (role `admin` only)
 
-Every route under `/api/admin` needs a login (`401`) and the `admin` role (`403` "You do not have permission to do this").
+Every route under `/api/admin` needs a login (`401`) and the `admin` role (`403` "You do not have permission to do this") The role is checked in the database on every request, so a demoted admin is refused at once, not when the access token expires.
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|

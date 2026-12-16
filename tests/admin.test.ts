@@ -76,6 +76,13 @@ describe('admin access', () => {
     assert.deepEqual(await readJson(forbidden), { message: 'You do not have permission to do this' });
     assert.equal((await get('/users', admin.token)).status, 200);
   });
+
+  test('a demoted admin is refused at once, although their access token still says admin', async () => {
+    const admin = await user('Root', { admin: true });
+    assert.equal((await get('/users', admin.token)).status, 200);
+    await AuthService.setRole(admin.email, 'user');
+    assert.equal((await get('/users', admin.token)).status, 403);
+  });
 });
 
 describe('stats', () => {
