@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { SyntheticEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { ErrorBox } from '../components/Status.jsx';
-import { deleteThread, getThread, listThreads } from '../api.js';
+import type { DynamicToolUIPart, ToolUIPart, UIMessage } from 'ai';
+import { ErrorBox } from '../components/Status';
+import { ApiError, deleteThread, getThread, listThreads, toError } from '../api';
+import type { Source, ThreadSummary } from '../types';
 
 // Throws with the server's { message } on HTTP errors (e.g. 503 when no API key is set).
-async function checkedFetch(input, init) {
+async function checkedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const res = await fetch(input, init);
   if (!res.ok) {
-    const body = await res.clone().json().catch(() => null);
-    throw new Error(body?.message || `Request failed (${res.status})`);
+    const body: unknown = await res.clone().json().catch(() => null);
+    const message = typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
+    throw new Error(typeof message === 'string' && message ? message : `Request failed (${res.status})`);
   }
   return res;
+}
+
+// Progress of the agent graph, sent as transient "data-step" parts (API_CONTRACT 2.2).
+interface ProgressStep {
+  node: string;
+  status: string; // "running" | "done" in practice
 }
 
 // /ask is a new chat, /ask/:threadId a saved one. A new chat gets its id up front; after its first
@@ -23,15 +33,15 @@ export default function AskPage() {
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const threadId = routeId ?? draftId;
 
-  const [threads, setThreads] = useState([]);
-  const [listError, setListError] = useState(null);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [listError, setListError] = useState<Error | null>(null);
   const refresh = useCallback(() => {
     listThreads().then(
       (list) => {
         setThreads(list);
         setListError(null);
       },
-      (err) => setListError(err),
+      (err: unknown) => setListError(toError(err)),
     );
   }, []);
   useEffect(() => {
@@ -44,7 +54,7 @@ export default function AskPage() {
   }
 
   const onTurnSaved = useCallback(
-    (id) => {
+    (id: string) => {
       if (!routeId) {
         navigate(`/ask/${id}`, { replace: true });
         setDraftId(crypto.randomUUID()); // the next "/ask" visit starts fresh
@@ -54,13 +64,14 @@ export default function AskPage() {
     [routeId, navigate, refresh],
   );
 
-  async function remove(id) {
+  async function remove(id: string) {
     if (!window.confirm('Delete this chat? The agent will also forget it.')) return;
     try {
       await deleteThread(id);
     } catch (err) {
-      if (err.status !== 404) {
-        setListError(err);
+      // A chat that is already gone is removed from the list all the same.
+      if (!(err instanceof ApiError && err.status === 404)) {
+        setListError(toError(err));
         return;
       }
     }
@@ -85,7 +96,13 @@ export default function AskPage() {
   );
 }
 
-function ThreadList({ threads, activeId, onDelete }) {
+interface ThreadListProps {
+  threads: ThreadSummary[];
+  activeId: string;
+  onDelete: (id: string) => void;
+}
+
+function ThreadList({ threads, activeId, onDelete }: ThreadListProps) {
   if (threads.length === 0) return <p className="meta">No saved chats yet.</p>;
   return (
     <ul className="thread-list">
@@ -112,20 +129,28 @@ function ThreadList({ threads, activeId, onDelete }) {
   );
 }
 
+interface ChatLoaderProps {
+  threadId: string;
+  isSaved: boolean;
+  onTurnSaved: (id: string) => void;
+}
+
 // Loads a saved chat once (the component is keyed on threadId), then hands it to useChat.
-function ChatLoader({ threadId, isSaved, onTurnSaved }) {
-  const [initial, setInitial] = useState(isSaved ? null : []);
-  const [error, setError] = useState(null);
+function ChatLoader({ threadId, isSaved, onTurnSaved }: ChatLoaderProps) {
+  const [initial, setInitial] = useState<UIMessage[] | null>(isSaved ? null : []);
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     if (!isSaved) return undefined;
     let alive = true;
     getThread(threadId).then(
-      (thread) => alive && setInitial(thread.messages),
-      (err) => {
+      (thread) => {
+        if (alive) setInitial(thread.messages);
+      },
+      (err: unknown) => {
         if (!alive) return;
-        if (err.status === 404) setInitial([]); // unknown id: start it as a new chat
-        else setError(err);
+        if (err instanceof ApiError && err.status === 404) setInitial([]); // unknown id: start it as a new chat
+        else setError(toError(err));
       },
     );
     return () => {
@@ -139,9 +164,22 @@ function ChatLoader({ threadId, isSaved, onTurnSaved }) {
   return <ChatSession threadId={threadId} initialMessages={initial} onTurnSaved={onTurnSaved} />;
 }
 
-function ChatSession({ threadId, initialMessages, onTurnSaved }) {
+function isProgressStep(data: unknown): data is ProgressStep {
+  if (typeof data !== 'object' || data === null) return false;
+  const { node, status } = data as Partial<ProgressStep>;
+  // Only "node" is needed to show a step; the status is shown as given.
+  return typeof node === 'string' && typeof status === 'string';
+}
+
+interface ChatSessionProps {
+  threadId: string;
+  initialMessages: UIMessage[];
+  onTurnSaved: (id: string) => void;
+}
+
+function ChatSession({ threadId, initialMessages, onTurnSaved }: ChatSessionProps) {
   const [input, setInput] = useState('');
-  const [steps, setSteps] = useState([]);
+  const [steps, setSteps] = useState<ProgressStep[]>([]);
 
   const transport = useMemo(
     () =>
@@ -163,15 +201,16 @@ function ChatSession({ threadId, initialMessages, onTurnSaved }) {
     },
     // Transient graph progress ("data-step") is not stored in messages; it arrives here.
     onData: (part) => {
-      if (part.type === 'data-step') {
-        setSteps((list) => [...list, part.data]);
+      if (part.type === 'data-step' && isProgressStep(part.data)) {
+        const step = part.data;
+        setSteps((list) => [...list, step]);
       }
     },
   });
 
   const busy = status === 'submitted' || status === 'streaming';
 
-  function onSubmit(e) {
+  function onSubmit(e: SyntheticEvent) {
     e.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
@@ -210,7 +249,7 @@ function ChatSession({ threadId, initialMessages, onTurnSaved }) {
           }}
         />
         {busy ? (
-          <button type="button" className="button secondary" onClick={stop}>Stop</button>
+          <button type="button" className="button secondary" onClick={() => stop()}>Stop</button>
         ) : (
           <button type="submit" className="button" disabled={!input.trim()}>Send</button>
         )}
@@ -219,7 +258,7 @@ function ChatSession({ threadId, initialMessages, onTurnSaved }) {
   );
 }
 
-const STEP_LABELS = {
+const STEP_LABELS: Record<string, string> = {
   rewrite: 'Rewriting the question',
   retrieve: 'Searching posts',
   grade: 'Checking relevance',
@@ -227,10 +266,10 @@ const STEP_LABELS = {
   not_found: 'No relevant posts found',
 };
 
-function StepList({ steps }) {
+function StepList({ steps }: { steps: ProgressStep[] }) {
   if (steps.length === 0) return null;
   // Keep the latest status per node, in first-seen order.
-  const byNode = new Map();
+  const byNode = new Map<string, ProgressStep>();
   steps.forEach((s) => byNode.set(s.node, s));
   return (
     <ul className="steps">
@@ -243,7 +282,22 @@ function StepList({ steps }) {
   );
 }
 
-function Message({ message }) {
+type MessagePart = UIMessage['parts'][number];
+
+// Tool calls are typed "tool-<name>" (or "dynamic-tool" for tools unknown at compile time).
+function isToolPart(part: MessagePart): part is ToolUIPart | DynamicToolUIPart {
+  return part.type === 'dynamic-tool' || part.type.startsWith('tool-');
+}
+
+// The sources of a "data-sources" part. The data is untrusted JSON from the server.
+function sourcesOf(data: unknown): Source[] {
+  if (typeof data === 'object' && data !== null && 'sources' in data && Array.isArray(data.sources)) {
+    return data.sources as Source[]; // shape from API_CONTRACT 2.2, not checked field by field
+  }
+  return [];
+}
+
+function Message({ message }: { message: UIMessage }) {
   if (message.role === 'user') {
     return (
       <div className="bubble user">
@@ -253,7 +307,7 @@ function Message({ message }) {
   }
 
   // Citation numbers used in the answer text, e.g. "[2]" -> 2.
-  const answerText = message.parts.filter((p) => p.type === 'text').map((p) => p.text).join(' ');
+  const answerText = message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' ');
   const cited = new Set([...answerText.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
 
   return (
@@ -262,11 +316,11 @@ function Message({ message }) {
         if (part.type === 'text') {
           return <p key={i} className="text">{part.text}</p>;
         }
-        if (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) {
+        if (isToolPart(part)) {
           return <ToolCall key={part.toolCallId || i} part={part} />;
         }
         if (part.type === 'data-sources') {
-          return <Sources key={i} sources={part.data?.sources ?? []} cited={cited} />;
+          return <Sources key={i} sources={sourcesOf(part.data)} cited={cited} />;
         }
         return null;
       })}
@@ -274,7 +328,7 @@ function Message({ message }) {
   );
 }
 
-function ToolCall({ part }) {
+function ToolCall({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
   const name = part.type === 'dynamic-tool' ? part.toolName : part.type.slice('tool-'.length);
   const done = part.state === 'output-available';
   const failed = part.state === 'output-error';
@@ -299,14 +353,19 @@ function ToolCall({ part }) {
   );
 }
 
+interface SourcesProps {
+  sources: Source[];
+  cited: Set<number>;
+}
+
 // Sources keep their citation numbers ([1] is the first source). Cited ones come first, labeled
 // with their number; the other retrieved posts are listed below, muted.
-function Sources({ sources, cited }) {
+function Sources({ sources, cited }: SourcesProps) {
   if (sources.length === 0) return null;
   const numbered = sources.map((s, i) => ({ ...s, n: i + 1 }));
   const used = numbered.filter((s) => cited.has(s.n));
   const other = numbered.filter((s) => !cited.has(s.n));
-  const link = (s) => (
+  const link = (s: Source) => (
     <>
       <Link to={`/posts/${s.postId}`}>{s.title}</Link> <span className="meta">by {s.author}</span>
     </>

@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { deletePost, imageUrl, listPosts, listTags } from '../api.js';
-import { ErrorBox, Loading } from '../components/Status.jsx';
-import ExpandableText from '../components/ExpandableText.jsx';
-import TagList from '../components/TagList.jsx';
-import Pagination from '../components/Pagination.jsx';
+import { deletePost, imageUrl, listPosts, listTags, toError } from '../api';
+import { ErrorBox, Loading } from '../components/Status';
+import ExpandableText from '../components/ExpandableText';
+import TagList from '../components/TagList';
+import Pagination from '../components/Pagination';
+import type { Post, PostsPage, TagCount } from '../types';
 
 // ?page= from the URL; anything that is not a positive whole number means page 1.
-function pageFrom(searchParams) {
+function pageFrom(searchParams: URLSearchParams): number {
   const n = Number(searchParams.get('page'));
   return Number.isInteger(n) && n >= 1 ? n : 1;
 }
 
 export default function PostsList() {
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
-  const [allTags, setAllTags] = useState([]);
+  const [result, setResult] = useState<PostsPage | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [allTags, setAllTags] = useState<TagCount[]>([]);
   const [searchParams] = useSearchParams();
   const tag = searchParams.get('tag') || '';
   const page = pageFrom(searchParams);
@@ -26,12 +27,12 @@ export default function PostsList() {
     setError(null);
     return listPosts({ tag, page })
       .then(setResult)
-      .catch((err) => setError(err));
+      .catch((err: unknown) => setError(toError(err)));
   }, [tag, page]);
 
   useEffect(() => {
     setResult(null);
-    load();
+    void load();
     window.scrollTo({ top: 0 });
   }, [load]);
 
@@ -40,7 +41,7 @@ export default function PostsList() {
     listTags().then(setAllTags).catch(() => setAllTags([]));
   }, []);
 
-  async function handleDelete(post) {
+  async function handleDelete(post: Post) {
     if (!window.confirm(`Delete "${post.title}"?`)) return;
     setDeletingId(post._id);
     setError(null);
@@ -49,7 +50,7 @@ export default function PostsList() {
       // Reload the page, so a post from the next page moves up and the counts stay right.
       await load();
     } catch (err) {
-      setError(err);
+      setError(toError(err));
     } finally {
       setDeletingId(null);
     }
@@ -82,7 +83,7 @@ export default function PostsList() {
           Posts tagged <strong>#{tag}</strong> · <Link to="/">show all</Link>
         </p>
       )}
-      {result?.total > 0 && (
+      {result && result.total > 0 && (
         <p className="meta">
           {result.total} {result.total === 1 ? 'post' : 'posts'}
           {result.pages > 1 && ` · page ${Math.min(page, result.pages)} of ${result.pages}`}
@@ -91,19 +92,19 @@ export default function PostsList() {
 
       <ErrorBox error={error} />
       {posts === null && !error && <Loading />}
-      {posts?.length === 0 && result.total > 0 && (
+      {result && posts?.length === 0 && result.total > 0 && (
         <p className="empty">There is no page {page}. <Link to={tag ? `/?tag=${encodeURIComponent(tag)}` : '/'}>Go to the first page.</Link></p>
       )}
-      {posts?.length === 0 && result.total === 0 && !tag && (
+      {result && posts?.length === 0 && result.total === 0 && !tag && (
         <p className="empty">No posts yet. <Link to="/posts/new">Write the first one.</Link></p>
       )}
-      {posts?.length === 0 && result.total === 0 && tag && <p className="empty">No posts with this tag.</p>}
+      {result && posts?.length === 0 && result.total === 0 && tag && <p className="empty">No posts with this tag.</p>}
 
-      {posts?.length > 0 && (
+      {posts && posts.length > 0 && (
         <ul className="post-list">
           {posts.map((post) => (
             <li key={post._id} className="post-card">
-              {post.picture && <img src={imageUrl(post.picture)} alt="" className="thumb" />}
+              {post.picture && <img src={imageUrl(post.picture) ?? undefined} alt="" className="thumb" />}
               <div className="post-card-body">
                 <Link to={`/posts/${post._id}`} className="post-title">{post.title}</Link>
                 <p className="meta">by {post.author}</p>

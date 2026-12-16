@@ -1,8 +1,14 @@
 import { useId, useState } from 'react';
 
+interface ExpandableTextProps {
+  text: string;
+  limit?: number;
+  className?: string;
+}
+
 // Long text shown as a preview with a "Show more" / "Show less" toggle. The preview is cut on a
 // word boundary near `limit` characters; short texts are shown whole, without a button.
-export default function ExpandableText({ text, limit = 280, className = '' }) {
+export default function ExpandableText({ text, limit = 280, className = '' }: ExpandableTextProps) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const long = text.length > limit;

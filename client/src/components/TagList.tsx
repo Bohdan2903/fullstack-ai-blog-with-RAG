@@ -1,7 +1,12 @@
 import { Link } from 'react-router-dom';
 
+interface TagListProps {
+  tags: string[] | undefined;
+  active?: string;
+}
+
 // A post's tags as links that filter the posts list (/?tag=…). `active` highlights the current one.
-export default function TagList({ tags, active }) {
+export default function TagList({ tags, active }: TagListProps) {
   if (!tags?.length) return null;
   return (
     <ul className="tags">

@@ -1,27 +1,36 @@
 import { useEffect, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { createPost, getPost, imageUrl, updatePost } from '../api.js';
-import { ErrorBox, Loading } from '../components/Status.jsx';
-import { MAX_TAGS, parseTagInput, tagProblem } from '../tags.js';
+import { createPost, getPost, imageUrl, toError, updatePost } from '../api';
+import { ErrorBox, Loading } from '../components/Status';
+import { MAX_TAGS, parseTagInput, tagProblem } from '../tags';
 
-const EMPTY = { author: '', title: '', content: '', tags: '' };
+// The form keeps tags as the raw text the user types; they are parsed on submit.
+interface FormFields {
+  author: string;
+  title: string;
+  content: string;
+  tags: string;
+}
+
+const EMPTY: FormFields = { author: '', title: '', content: '', tags: '' };
 
 export default function PostForm() {
-  const { id } = useParams();
+  const id = useParams().id;
   const isEdit = Boolean(id);
   const navigate = useNavigate();
 
-  const [fields, setFields] = useState(EMPTY);
-  const [currentPicture, setCurrentPicture] = useState(null);
-  const [file, setFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
+  const [fields, setFields] = useState<FormFields>(EMPTY);
+  const [currentPicture, setCurrentPicture] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<Error | null>(null);
 
   // Load the post when editing.
   useEffect(() => {
-    if (!isEdit) return undefined;
+    if (!id) return undefined;
     let cancelled = false;
     setLoading(true);
     getPost(id)
@@ -30,12 +39,16 @@ export default function PostForm() {
         setFields({ author: post.author, title: post.title, content: post.content, tags: (post.tags ?? []).join(', ') });
         setCurrentPicture(post.picture || null);
       })
-      .catch((err) => !cancelled && setError(err))
-      .finally(() => !cancelled && setLoading(false));
+      .catch((err: unknown) => {
+        if (!cancelled) setError(toError(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [id, isEdit]);
+  }, [id]);
 
   // Local preview of the picture chosen in the file input.
   useEffect(() => {
@@ -48,9 +61,12 @@ export default function PostForm() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const onChange = (e) => setFields((f) => ({ ...f, [e.target.name]: e.target.value }));
+  const onChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const { name, value } = e.target;
+    setFields((f) => ({ ...f, [name]: value }));
+  };
 
-  async function onSubmit(e) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const clean = {
       author: fields.author.trim(),
@@ -70,12 +86,10 @@ export default function PostForm() {
     setSaving(true);
     setError(null);
     try {
-      const saved = isEdit
-        ? await updatePost(id, clean, file)
-        : await createPost(clean, file);
+      const saved = id ? await updatePost(id, clean, file) : await createPost(clean, file);
       navigate(`/posts/${saved._id}`);
     } catch (err) {
-      setError(err);
+      setError(toError(err));
       setSaving(false);
     }
   }

@@ -1,8 +1,8 @@
 import { NavLink, Route, Routes } from 'react-router-dom';
-import PostsList from './pages/PostsList.jsx';
-import PostForm from './pages/PostForm.jsx';
-import PostPage from './pages/PostPage.jsx';
-import AskPage from './pages/AskPage.jsx';
+import PostsList from './pages/PostsList';
+import PostForm from './pages/PostForm';
+import PostPage from './pages/PostPage';
+import AskPage from './pages/AskPage';
 
 export default function App() {
   return (

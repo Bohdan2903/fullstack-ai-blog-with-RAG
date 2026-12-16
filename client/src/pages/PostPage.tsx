@@ -1,34 +1,42 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { deletePost, getPost, imageUrl, suggestTags, summarizePost, updatePost } from '../api.js';
-import { ErrorBox, Loading } from '../components/Status.jsx';
-import TagList from '../components/TagList.jsx';
-import { MAX_TAGS, normalizeTag, tagProblem } from '../tags.js';
+import { deletePost, getPost, imageUrl, suggestTags, summarizePost, toError, updatePost } from '../api';
+import { ErrorBox, Loading } from '../components/Status';
+import TagList from '../components/TagList';
+import { MAX_TAGS, normalizeTag, tagProblem } from '../tags';
+import type { Post, SummaryResponse, TagsResponse } from '../types';
+
+interface AiState<T> {
+  loading: boolean;
+  result: T | null;
+  error: Error | null;
+}
 
 // One AI action (summary or tags) with its own loading / result / error state.
-function useAiAction(action, id) {
-  const [state, setState] = useState({ loading: false, result: null, error: null });
+function useAiAction<T>(action: (id: string) => Promise<T>, id: string): [AiState<T>, () => Promise<void>] {
+  const [state, setState] = useState<AiState<T>>({ loading: false, result: null, error: null });
   const run = async () => {
     setState({ loading: true, result: null, error: null });
     try {
       setState({ loading: false, result: await action(id), error: null });
     } catch (err) {
-      setState({ loading: false, result: null, error: err });
+      setState({ loading: false, result: null, error: toError(err) });
     }
   };
   return [state, run];
 }
 
 export default function PostPage() {
-  const { id } = useParams();
+  // The route always has an :id; the fallback only keeps the type honest.
+  const id = useParams().id ?? '';
   const navigate = useNavigate();
-  const [post, setPost] = useState(null);
-  const [error, setError] = useState(null);
+  const [post, setPost] = useState<Post | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [summary, runSummary] = useAiAction(summarizePost, id);
-  const [tags, runTags] = useAiAction(suggestTags, id);
+  const [summary, runSummary] = useAiAction<SummaryResponse>(summarizePost, id);
+  const [tags, runTags] = useAiAction<TagsResponse>(suggestTags, id);
   const [savingTags, setSavingTags] = useState(false);
-  const [saveTagsError, setSaveTagsError] = useState(null);
+  const [saveTagsError, setSaveTagsError] = useState<Error | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -36,7 +44,7 @@ export default function PostPage() {
     setError(null);
     getPost(id)
       .then((p) => !cancelled && setPost(p))
-      .catch((err) => !cancelled && setError(err));
+      .catch((err: unknown) => !cancelled && setError(toError(err)));
     return () => {
       cancelled = true;
     };
@@ -45,28 +53,29 @@ export default function PostPage() {
   // Adds the suggested tags to the post's own (no model call: the suggestion is already here).
   // Suggestions the API would reject ("Node.js", "c++") are skipped, so one bad tag does not
   // fail the save.
-  async function saveSuggestedTags() {
-    const suggested = tags.result.tags.map(normalizeTag).filter((t) => t && !tagProblem([t]));
-    const merged = [...new Set([...(post.tags ?? []), ...suggested])].slice(0, MAX_TAGS);
+  async function saveSuggestedTags(suggestedByModel: string[]) {
+    const suggested = suggestedByModel.map(normalizeTag).filter((t) => t && !tagProblem([t]));
+    const merged = [...new Set([...(post?.tags ?? []), ...suggested])].slice(0, MAX_TAGS);
     setSavingTags(true);
     setSaveTagsError(null);
     try {
       setPost(await updatePost(id, { tags: merged }));
     } catch (err) {
-      setSaveTagsError(err);
+      setSaveTagsError(toError(err));
     } finally {
       setSavingTags(false);
     }
   }
 
   async function handleDelete() {
+    if (!post) return;
     if (!window.confirm(`Delete "${post.title}"?`)) return;
     setDeleting(true);
     try {
       await deletePost(id);
       navigate('/');
     } catch (err) {
-      setError(err);
+      setError(toError(err));
       setDeleting(false);
     }
   }
@@ -87,7 +96,7 @@ export default function PostPage() {
       <h1>{post.title}</h1>
       <p className="meta">by {post.author}</p>
       <TagList tags={post.tags} />
-      {post.picture && <img className="hero" src={imageUrl(post.picture)} alt="" />}
+      {post.picture && <img className="hero" src={imageUrl(post.picture) ?? undefined} alt="" />}
       <div className="content">{post.content}</div>
 
       <div className="row">
@@ -118,7 +127,14 @@ export default function PostPage() {
             <ul className="tags">
               {tags.result.tags.map((t) => <li key={t} className="tag">#{t}</li>)}
             </ul>
-            <button type="button" className="button secondary small" disabled={savingTags} onClick={saveSuggestedTags}>
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={savingTags}
+              onClick={() => {
+                if (tags.result) void saveSuggestedTags(tags.result.tags);
+              }}
+            >
               {savingTags ? 'Saving…' : 'Add to post'}
             </button>
             {saveTagsError && <ErrorBox error={saveTagsError} />}

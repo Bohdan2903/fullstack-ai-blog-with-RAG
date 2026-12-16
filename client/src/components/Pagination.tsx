@@ -1,13 +1,19 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { pageWindow } from '../pagination.js';
+import type { To } from 'react-router-dom';
+import { pageWindow } from '../pagination';
+
+interface PaginationProps {
+  page: number;
+  pages: number;
+}
 
 // Links to other pages. The page lives in the URL (?page=), next to the other query
 // parameters (the tag filter), so a page can be shared and Back works.
-export default function Pagination({ page, pages }) {
+export default function Pagination({ page, pages }: PaginationProps) {
   const [searchParams] = useSearchParams();
   if (pages <= 1) return null;
 
-  const hrefFor = (p) => {
+  const hrefFor = (p: number): To => {
     const params = new URLSearchParams(searchParams);
     if (p === 1) params.delete('page');
     else params.set('page', String(p));
