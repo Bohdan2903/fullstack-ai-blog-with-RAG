@@ -1,8 +1,16 @@
-import { unlink } from 'node:fs/promises';
+import { unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { FileStorage, StoredFile } from './fileStorage.ts';
+import express, { type RequestHandler, type Response } from 'express';
+import type { FileStorage, FileToStore } from './fileStorage.ts';
 
-// Files in one directory on the server's disk, served by express.static (see app.ts).
+// Uploaded files are images, but files stored before the type check may not be. nosniff keeps the
+// browser on the served type, and the sandbox CSP stops any HTML among them from running scripts.
+function uploadHeaders(res: Response) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+}
+
+// Files in one directory on the server's disk (a Docker volume in production).
 export class LocalDiskStorage implements FileStorage {
   readonly dir: string;
 
@@ -10,8 +18,8 @@ export class LocalDiskStorage implements FileStorage {
     this.dir = dir;
   }
 
-  async save(name: string, file: StoredFile): Promise<void> {
-    await file.mv(path.join(this.dir, name));
+  async save(name: string, file: FileToStore): Promise<void> {
+    await writeFile(path.join(this.dir, name), file.data);
   }
 
   async remove(name: string): Promise<void> {
@@ -20,5 +28,9 @@ export class LocalDiskStorage implements FileStorage {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
+  }
+
+  handler(): RequestHandler {
+    return express.static(this.dir, { setHeaders: uploadHeaders });
   }
 }

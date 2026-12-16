@@ -1,6 +1,6 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, unlinkSync, writeFileSync, readdirSync } from 'node:fs';
+import { existsSync, unlinkSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import mongoose from 'mongoose';
@@ -220,6 +220,7 @@ describe('AC-22 PUT /api/posts with multipart picture', () => {
     assert.match(store.changes.picture, /\.png$/);
     assert.equal(body.picture, store.changes.picture);
     assert.ok(existsSync(path.join(STATIC_DIR, body.picture)), 'file exists in static/');
+    assert.equal(readFileSync(path.join(STATIC_DIR, body.picture), 'utf8'), 'fake-png-bytes', 'the uploaded bytes are stored');
     assert.equal(store.changes.title, 'With picture');
   });
 

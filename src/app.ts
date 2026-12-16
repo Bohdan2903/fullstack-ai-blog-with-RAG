@@ -2,16 +2,9 @@ import express, { type Request, type Response } from 'express';
 import mongoose from 'mongoose';
 import fileUpload from 'express-fileupload';
 import router from './routes.ts';
-import { STATIC_DIR } from './config/paths.ts';
+import { fileStorage } from './shared/storage/index.ts';
 import { MAX_UPLOAD_BYTES } from './modules/posts/files.service.ts';
 import { errorHandler, notFound } from './shared/http/errorHandler.ts';
-
-// Uploaded files are images, but files stored before the type check may not be. nosniff keeps the
-// browser on the served type, and the sandbox CSP stops any HTML among them from running scripts.
-function staticHeaders(res: Response) {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-}
 
 // TRUST_PROXY is Express's "trust proxy" setting: "true", a hop count such as "1", or a list of
 // addresses/subnets. Set it behind a reverse proxy, so req.ip (used by the AI rate limit) is the
@@ -51,7 +44,8 @@ export function createApp({ isDbReady = mongooseConnected }: AppOptions = {}) {
 
   app.get('/api/health', healthHandler(isDbReady));
   app.use(express.json());
-  app.use(express.static(STATIC_DIR, { setHeaders: staticHeaders }));
+  // Uploaded pictures at /<name>, served by the file storage (local disk: express.static).
+  app.use(fileStorage.handler());
   // Over the limit the file is cut and marked `truncated`; FileService answers 413.
   app.use(fileUpload({ limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }));
   app.use('/api', router);

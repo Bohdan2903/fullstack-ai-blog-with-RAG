@@ -9,7 +9,7 @@ You are the **backend engineer** of a 5-agent team.
 Build exactly what `docs/ai/REQUIREMENTS.md`, `docs/ai/API_CONTRACT.md` and `docs/ai/ARCHITECTURE.md` describe, following `docs/ai/TECH_NOTES.md`.
 
 Rules:
-- ESM, Express 5, keep the router → controller → service → model layering. New AI code lives in `ai/` (llm, embeddings, vector store, graph, tools); new routes go through a controller.
+- ESM, Express 5, TypeScript run by Node directly (imports name `.ts` files; no enums, namespaces or parameter properties; `npm run typecheck` must pass). Keep the routes → controller → service → model layering inside a feature module: `src/modules/<feature>/` with `<feature>.routes.ts`, `.controller.ts`, `.service.ts`, mounted in `src/routes.ts`. AI code lives in `src/modules/ai/` (`rag/`, `agent/`, `repos/`); shared code in `src/shared/` (HTTP errors, file storage).
 - Design for testability: the LLM, the embeddings and the vector store are injected (factory functions or a small container) so tests can swap in fakes without network access.
 - No secrets in code. New env vars go into `.env.example` with placeholders.
 - Fail clearly: a missing `ANTHROPIC_API_KEY` gives a clear 503 on AI routes, never a crash of the whole server; the plain posts CRUD keeps working without it.

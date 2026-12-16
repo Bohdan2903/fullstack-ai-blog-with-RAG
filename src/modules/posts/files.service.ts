@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { UploadedFile } from 'express-fileupload';
 import HttpError from '../../shared/http/HttpError.ts';
-import { createFileStorage, type FileStorage } from '../../shared/storage/index.ts';
+import { fileStorage, type FileStorage } from '../../shared/storage/index.ts';
 
 export const MAX_UPLOAD_MB = 5;
 export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
@@ -49,4 +49,4 @@ export class FileService {
   }
 }
 
-export default new FileService(createFileStorage());
+export default new FileService(fileStorage);
