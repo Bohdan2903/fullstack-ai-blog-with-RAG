@@ -9,6 +9,7 @@ import { MemoryUsageRepo } from '../src/modules/ai/repos/usageRepo.ts';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
 import { oauthAccounts, users } from '../src/modules/auth/db/schema.ts';
 import AuthService from '../src/modules/auth/auth.service.ts';
+import { userCountsQuery } from '../src/modules/admin/admin.service.ts';
 import { baseEnv, startApp, startDb, postJson, readJson, tokenFor, type TestApp } from './fakes.ts';
 
 interface AdminUser {
@@ -115,6 +116,13 @@ describe('stats', () => {
       { userId: admin.id, name: 'Root', count: 1 },
     ]);
     assert.deepEqual(stats.features, { email: true, google: false });
+  });
+
+  // PGlite accepts a Date parameter, production's postgres.js does not (500 on /stats): every
+  // parameter must reach the driver already encoded.
+  test('the user counts query sends no Date objects to the driver', () => {
+    const { params } = userCountsQuery(new Date('2026-12-09T00:00:00Z')).toSQL();
+    assert.deepEqual(params, ['2026-12-09T00:00:00.000Z']);
   });
 });
 
