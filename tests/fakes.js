@@ -7,7 +7,7 @@ import { ChatGenerationChunk } from '@langchain/core/outputs';
 import { RunnableLambda } from '@langchain/core/runnables';
 import { MockLanguageModelV4 } from 'ai/test';
 import mongoose from 'mongoose';
-import { createApp } from '../app.js';
+import { createApp } from '../app.ts';
 import { setAiDeps, resetAiDeps } from '../ai/container.js';
 import { MemoryVectorStore } from '../ai/vectorStore.js';
 import { MemoryPostsRepo } from '../ai/postsRepo.js';

@@ -2,7 +2,7 @@
 // Deletes all chunks in post_chunks and re-indexes every post in `posts`. Idempotent (AC-5).
 // Writes to the remote cluster: run it yourself, not from an agent.
 import mongoose from 'mongoose';
-import Post from '../Post.js';
+import Post from '../Post.ts';
 import { getAiDeps } from '../ai/container.js';
 
 async function main() {

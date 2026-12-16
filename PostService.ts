@@ -1,30 +1,37 @@
-import Post from './Post.js';
-import FileService from './FileService.js';
+import type { UploadedFile } from 'express-fileupload';
+import Post, { type PostFields } from './Post.ts';
+import FileService from './FileService.ts';
 import { getAiDeps } from './ai/container.js';
+
+type Indexer = ReturnType<typeof getAiDeps>['indexer'];
+type Picture = UploadedFile | UploadedFile[] | undefined;
 
 // The only fields a client may write. Everything else in the body (`_id`, `picture`, `__v`, and
 // update operators such as `$rename` or `$inc`) is dropped before it reaches MongoDB.
-const WRITABLE_FIELDS = ['author', 'title', 'content'];
+const WRITABLE_FIELDS = ['author', 'title', 'content'] as const;
+type WritableFields = Partial<Pick<PostFields, (typeof WRITABLE_FIELDS)[number] | 'picture'>>;
 
-function pickFields(body) {
-  const fields = {};
+function pickFields(body: unknown): WritableFields {
+  const fields: WritableFields = {};
+  const source = (body ?? {}) as Record<string, unknown>;
   for (const key of WRITABLE_FIELDS) {
-    if (typeof body?.[key] === 'string') fields[key] = body[key];
+    const value = source[key];
+    if (typeof value === 'string') fields[key] = value;
   }
   return fields;
 }
 
 // Index updates run after the write. A failure is logged and never changes the response (FR-6).
-async function indexSafely(action, task) {
+async function indexSafely(action: string, task: (indexer: Indexer) => Promise<unknown>) {
   try {
     await task(getAiDeps().indexer);
   } catch (err) {
-    console.error(`[ai-index] ${action} failed:`, err.message);
+    console.error(`[ai-index] ${action} failed:`, (err as Error).message);
   }
 }
 
 class PostService {
-  async create(body, picture) {
+  async create(body: unknown, picture: Picture) {
     const fields = pickFields(body);
     if (picture) fields.picture = await FileService.saveFile(picture);
     let created;
@@ -34,7 +41,8 @@ class PostService {
       await FileService.removeFile(fields.picture);
       throw err;
     }
-    await indexSafely('index', (indexer) => indexer.indexPost(created.toObject()));
+    const post = created.toObject();
+    await indexSafely('index', (indexer) => indexer.indexPost(post));
     return created;
   }
 
@@ -42,15 +50,15 @@ class PostService {
     return Post.find();
   }
 
-  async getOne(id) {
+  async getOne(id: string) {
     return Post.findById(id);
   }
 
   // Partial update: only the fields that are sent change. Without a file the picture stays (FR-24);
   // with one, the new file replaces the old, which is then deleted.
-  async update(id, body, picture) {
+  async update(id: string, body: unknown, picture: Picture) {
     const changes = pickFields(body);
-    let previousPicture;
+    let previousPicture: string | null | undefined;
     if (picture) {
       previousPicture = (await Post.findById(id))?.picture;
       changes.picture = await FileService.saveFile(picture);
@@ -67,11 +75,12 @@ class PostService {
       return null;
     }
     if (changes.picture && previousPicture !== changes.picture) await FileService.removeFile(previousPicture);
-    await indexSafely('reindex', (indexer) => indexer.reindexPost(updated.toObject()));
+    const post = updated.toObject();
+    await indexSafely('reindex', (indexer) => indexer.reindexPost(post));
     return updated;
   }
 
-  async delete(id) {
+  async delete(id: string) {
     const deleted = await Post.findByIdAndDelete(id);
     if (deleted) {
       await FileService.removeFile(deleted.picture);

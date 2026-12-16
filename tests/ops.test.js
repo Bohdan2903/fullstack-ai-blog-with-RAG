@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../app.js';
+import { createApp } from '../app.ts';
 import { setEnv } from './fakes.js';
 
 async function getHealth(options) {

@@ -1,7 +1,9 @@
 // An error with an HTTP status and a message that is safe to show to the client.
-// errorHandler.js turns it into `{ message }` with that status.
+// errorHandler.ts turns it into `{ message }` with that status.
 export default class HttpError extends Error {
-  constructor(status, message) {
+  status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.name = 'HttpError';
     this.status = status;

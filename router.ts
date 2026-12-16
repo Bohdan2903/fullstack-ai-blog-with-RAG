@@ -1,5 +1,5 @@
 import express from 'express';
-import PostController from './PostController.js';
+import PostController from './PostController.ts';
 import aiRouter from './aiRouter.js';
 
 const router = express.Router();

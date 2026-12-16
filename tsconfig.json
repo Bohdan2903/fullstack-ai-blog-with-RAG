@@ -1,0 +1,32 @@
+{
+  // Type checking only: Node 22.18+ runs .ts files itself by stripping the types, so nothing is
+  // emitted and there is no build step. `npm run typecheck` (also in CI) is what enforces the types.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+
+    "noEmit": true,
+    // Node resolves the real file name, so imports say "./x.ts".
+    "allowImportingTsExtensions": true,
+    // Only syntax Node can strip: no enums, namespaces or constructor parameter properties.
+    "erasableSyntaxOnly": true,
+    // Type-only imports are written as `import type`, so stripping them never leaves a dead import.
+    "verbatimModuleSyntax": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+
+    // During the migration .js and .ts live side by side; .js files are not type-checked yet.
+    "allowJs": true,
+    "checkJs": false,
+    "resolveJsonModule": true
+  },
+  "include": ["*.ts", "*.js", "ai/**/*", "scripts/**/*", "tests/**/*"],
+  "exclude": ["node_modules", "client", "eval/results", "static", "infra", "deploy"]
+}

@@ -19,7 +19,7 @@ LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Goog
 
 This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It turns a follow-up into a standalone search query, retrieves matching chunks and grades them. Then it either answers from the excerpts with numbered citations, goes to its tools for questions that search cannot answer (posts by an author, lists of posts), or says honestly that the blog has no answer. The agent's memory is kept per thread in MongoDB, and every finished turn is also saved as a transcript, so chats appear in a sidebar and survive a page reload. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. The LLM is switchable between Claude and Gemini, and provider limits come back as clear `429`/`503` errors. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 127 offline tests check the API contract, the graph, saved chats and the exact request bodies sent to Claude and Gemini.
 
-**Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · React 19 · Vite · node:test · Docker · Caddy · GitHub Actions · AWS (EC2, ECR, IAM OIDC, SSM, CloudWatch) · Terraform
+**Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · TypeScript · React 19 · Vite · node:test · Docker · Caddy · GitHub Actions · AWS (EC2, ECR, IAM OIDC, SSM, CloudWatch) · Terraform
 
 ## What's inside
 
@@ -67,7 +67,7 @@ flowchart TD
 | Chunking | Each post's content is split with `RecursiveCharacterTextSplitter`: 800 characters, overlap 100, so a fact on a chunk border is not lost. The title is prepended to every chunk before embedding, so short posts still match on their topic | `ai/chunking.js` |
 | Embeddings | Every chunk becomes a 384-number vector with `Xenova/all-MiniLM-L6-v2`, run locally through Transformers.js: no API key, no cost, works offline in tests | `ai/embeddings.js` |
 | Vector store | Chunks with their vectors and `postId`, `title`, `author` go to the `post_chunks` collection. **MongoDB Atlas Vector Search** keeps an ANN index on the `embedding` field (cosine similarity, 384 dimensions) with `postId` and `author` as filter fields | `ai/vectorStore.js`, `scripts/create-index.js` |
-| Index sync | `PostService` re-indexes a post after create and update and removes its chunks after delete. A failure is logged, never fails the CRUD response; `npm run ai:reindex` repairs drift | `PostService.js`, `ai/indexer.js` |
+| Index sync | `PostService` re-indexes a post after create and update and removes its chunks after delete. A failure is logged, never fails the CRUD response; `npm run ai:reindex` repairs drift | `PostService.ts`, `ai/indexer.js` |
 | Retrieval | The question is embedded the same way and sent as a `$vectorSearch` aggregation stage (top k by meaning, not by keywords). Chunks are grouped so each post appears once, with its best score | `ai/retriever.js` |
 
 Why semantic search: "zero results without an error" finds a post that says "the index dimensions do not match the model", though the two share no keywords. `GET /api/ai/search` exposes this step alone, without an LLM.
@@ -114,15 +114,15 @@ Full design: `docs/ai/ARCHITECTURE.md`. Requirements and acceptance criteria: `d
 ## Project structure
 
 ```
-index.js              # entry: connects to MongoDB and starts the server
-app.js                # Express app (createApp), used by index.js and tests
-router.js             # API routes; mounts /api/ai
-PostController.js     # request/response handling
-errorHandler.js       # JSON 404 and one error handler for the API; HttpError.js is its error type
+index.ts              # entry: connects to MongoDB and starts the server
+app.ts                # Express app (createApp), used by index.ts and tests
+router.ts             # API routes; mounts /api/ai
+PostController.ts     # request/response handling
+errorHandler.ts       # JSON 404 and one error handler for the API; HttpError.ts is its error type
 rateLimit.js          # per-IP limit on the routes that call a model
-PostService.js        # business logic, calls the indexer after writes
-FileService.js        # saving and deleting uploaded images (type and size checked)
-Post.js               # Mongoose model
+PostService.ts        # business logic, calls the indexer after writes
+FileService.ts        # saving and deleting uploaded images (type and size checked)
+Post.ts               # Mongoose model (the PostFields type is inferred from its schema)
 AiController.js       # AI request validation and error mapping
 AiService.js          # ask, chat, summarize, suggest tags, search
 aiRouter.js           # /api/ai routes, API key check
@@ -145,7 +145,15 @@ deploy/               # production compose file and the deploy script run on the
 
 ## Getting started
 
-Requires Node.js 22+ (the Vercel AI SDK 7 packages declare `node >= 22`; the test suite also passes on 20.19, which is the minimum for `--env-file-if-exists`).
+Requires Node.js 22.18+ (`nvm use` picks the version from `.nvmrc`). Node runs the TypeScript files directly by stripping the types, so there is no build step; `npm run typecheck` checks the types (CI runs it too).
+
+### TypeScript
+
+The backend is moving from JavaScript to TypeScript one layer at a time; `.js` and `.ts` files live side by side until it is done (`allowJs` in `tsconfig.json`).
+
+- **No build step**: Node 22.18+ strips the types and runs `index.ts` as is, locally, in tests and in the Docker image. Only syntax Node can strip is allowed (`erasableSyntaxOnly`: no enums, namespaces or constructor parameter properties), and imports name the real file (`./app.ts`).
+- **Type checking**: `tsc --noEmit` (TypeScript 7) with `strict` and `noUncheckedIndexedAccess`, as a CI step before the tests.
+- **Done**: the posts API and the entry point (`index`, `app`, `router`, posts controller and service, file service, the Mongoose model, errors). **Next**: the `ai/` data layer, the agent and AI services, the tests, then the React client.
 
 ```bash
 npm install
@@ -259,7 +267,9 @@ Run `npm run ai:eval` with each provider to compare answer quality on the same c
 
 | Script | What it does |
 |---|---|
-| `npm run dev` | Start the server with nodemon |
+| `npm run dev` | Start the server with `node --watch` (restarts on file changes) |
+| `npm start` | Start the server (`node index.ts`) |
+| `npm run typecheck` | Type-check the project with `tsc --noEmit` |
 | `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key |
 | `npm run ai:create-index` | Create the Atlas vector index and the `postId` index, wait until queryable |
 | `npm run ai:reindex` | Delete all chunks and re-index every post (idempotent) |

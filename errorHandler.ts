@@ -1,15 +1,24 @@
-import HttpError from './HttpError.js';
+import type { NextFunction, Request, Response } from 'express';
+import HttpError from './HttpError.ts';
+
+// Errors that reach the handler: ours, Mongoose's (CastError, ValidationError) and body-parser's,
+// which carry `status`, `expose` and `type`.
+interface ThrownError extends Error {
+  status?: number;
+  expose?: boolean;
+  type?: string;
+}
 
 // Unknown /api routes answer JSON, not Express's HTML page.
-export function notFound(req, res) {
+export function notFound(req: Request, res: Response) {
   res.status(404).json({ message: 'Not found' });
 }
 
 // One place for errors thrown by route handlers (Express 5 forwards rejected promises here).
 // Client errors keep their message; anything else is logged and answered with a generic text,
 // so internal details (driver errors, stack traces) never reach the client.
-// eslint-disable-next-line no-unused-vars
-export function errorHandler(err, req, res, next) {
+// Express recognises an error handler by its four parameters, so `next` stays even though unused.
+export function errorHandler(err: ThrownError, req: Request, res: Response, _next: NextFunction) {
   if (res.headersSent) {
     console.error(err);
     res.end();
@@ -25,8 +34,9 @@ export function errorHandler(err, req, res, next) {
     return;
   }
   // Malformed or oversized JSON body (body-parser sets status and expose).
-  if (err.expose && Number.isInteger(err.status) && err.status >= 400 && err.status < 500) {
-    res.status(err.status).json({ message: err.type === 'entity.parse.failed' ? 'Invalid JSON body' : err.message });
+  const status = err.status;
+  if (err.expose && Number.isInteger(status) && status !== undefined && status >= 400 && status < 500) {
+    res.status(status).json({ message: err.type === 'entity.parse.failed' ? 'Invalid JSON body' : err.message });
     return;
   }
   console.error(err);

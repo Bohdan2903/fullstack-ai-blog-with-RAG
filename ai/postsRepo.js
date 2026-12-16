@@ -1,4 +1,4 @@
-import Post from '../Post.js';
+import Post from '../Post.ts';
 
 // Read access to posts for the agent tools. Mongo in the app, in-memory in tests and the offline eval.
 const plain = (p) => ({
