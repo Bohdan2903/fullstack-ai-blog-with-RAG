@@ -10,8 +10,9 @@ import { createIndexer } from './rag/indexer.js';
 import { getConfig, CHUNK_COLLECTION } from './config.js';
 import { MongoPostsRepo } from './repos/postsRepo.js';
 import { MongoThreadsRepo } from './repos/threadsRepo.js';
+import { MongoUsageRepo } from './repos/usageRepo.ts';
 
-// Tests pass fakes: { chatModel(opts), languageModel, embeddings, vectorStore, checkpointer, posts, threads, indexer }.
+// Tests pass fakes: { chatModel(opts), languageModel, embeddings, vectorStore, checkpointer, posts, threads, usage, indexer }.
 // checkpointer may be a value or a promise.
 let overrides = {};
 let embeddingsSingleton;
@@ -76,6 +77,10 @@ export function getAiDeps() {
     get threads() {
       // Chat transcripts for the UI (the agent's memory is the checkpointer).
       return overrides.threads ?? new MongoThreadsRepo();
+    },
+    get usage() {
+      // Daily count of model-calling requests (usageGuard.ts).
+      return overrides.usage ?? new MongoUsageRepo();
     },
     get indexer() {
       if (overrides.indexer) return overrides.indexer;

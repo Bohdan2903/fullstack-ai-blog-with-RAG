@@ -14,6 +14,8 @@ import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.js';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.js';
 import { createIndexer } from '../src/modules/ai/rag/indexer.js';
 import { resetRateLimits } from '../src/modules/ai/rateLimit.js';
+import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
+import { MemoryUsageRepo } from '../src/modules/ai/repos/usageRepo.ts';
 
 // Never let an unmocked Mongo call hang for 10 seconds: fail at once.
 mongoose.set('bufferCommands', false);
@@ -31,6 +33,9 @@ const AI_ENV_KEYS = [
   'AI_CHUNK_OVERLAP',
   'AI_HISTORY_TURNS',
   'AI_RATE_LIMIT_PER_MINUTE',
+  'AI_ENABLED',
+  'AI_DAILY_LIMIT',
+  'AI_QUOTA_COOLDOWN_SECONDS',
 ];
 
 // Sets env values (undefined removes a key) and returns a function that restores the previous state.
@@ -230,8 +235,9 @@ export async function memoryWorld(posts = []) {
 // Starts createApp() on a random port with the given AI dependencies injected.
 // Chat transcripts default to an in-memory repo, so no test touches MongoDB by accident.
 export async function startApp(deps = {}) {
-  setAiDeps({ threads: new MemoryThreadsRepo(), ...deps });
+  setAiDeps({ threads: new MemoryThreadsRepo(), usage: new MemoryUsageRepo(), ...deps });
   resetRateLimits();
+  resetUsageGuards();
   const server = createApp().listen(0);
   await once(server, 'listening');
   const { port } = server.address();

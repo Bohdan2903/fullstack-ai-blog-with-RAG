@@ -240,7 +240,7 @@ The agent and the one-shot actions run on the provider set by `LLM_PROVIDER`. On
 | Claude | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...` | paid | Default. Opus 5.5 rules (no sampling params, effort instead of a thinking budget) are covered by `tests/request-body.test.js` |
 | Gemini | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...` | free tier with rate limits | Key at [Google AI Studio](https://aistudio.google.com/apikey). Covered by `tests/gemini.test.js`. On the free tier Google may use prompts to improve its products, so do not send private data |
 
-Run `npm run ai:eval` with each provider to compare answer quality on the same cases.
+Run `npm run ai:eval -- --llm` with each provider to compare answer quality on the same cases (it spends API quota).
 
 ### Environment variables
 
@@ -258,6 +258,9 @@ Run `npm run ai:eval` with each provider to compare answer quality on the same c
 | `AI_MAX_STEPS` | no | `4` | Max tool rounds in the agent |
 | `AI_HISTORY_TURNS` | no | `10` | Earlier user turns of a chat sent to the model on each answer (cost cap; memory keeps them all) |
 | `AI_RATE_LIMIT_PER_MINUTE` | no | `20` | Model-calling requests per minute per client IP; `0` turns it off |
+| `AI_ENABLED` | no | `true` | `false` pauses the model-calling routes (`503`) even with a key set; posts and search keep working |
+| `AI_DAILY_LIMIT` | no | `200` | Model-calling requests per UTC day for the whole app, counted in MongoDB; over it `429` until midnight UTC. `0` turns it off |
+| `AI_QUOTA_COOLDOWN_SECONDS` | no | `300` | After the provider answers `429`, how long the app answers `429` itself instead of calling it again |
 | `RAG_TOP_K` | no | `4` | Posts retrieved per question |
 | `AI_EMBEDDING_MODEL` | no | `Xenova/all-MiniLM-L6-v2` | Local embedding model (must produce 384 dimensions) |
 | `AI_VECTOR_INDEX` | no | `post_chunks_vector_index` | Atlas vector search index name |
@@ -274,7 +277,8 @@ Run `npm run ai:eval` with each provider to compare answer quality on the same c
 | `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key |
 | `npm run ai:create-index` | Create the Atlas vector index and the `postId` index, wait until queryable |
 | `npm run ai:reindex` | Delete all chunks and re-index every post (idempotent) |
-| `npm run ai:eval` | Offline RAG eval: hit rate at k, MRR; answer quality if the selected provider has a key |
+| `npm run ai:eval` | Offline RAG eval: hit rate at k, MRR. No MongoDB, no LLM calls |
+| `npm run ai:eval -- --llm` | Also runs the agent and an LLM judge on each case (spends API quota, opt-in) |
 | `npm run ai:eval -- --live` | Same retrieval metrics against Atlas (manual) |
 | `npm run client` | Vite dev server for `client/` (proxies `/api` to the server) |
 
@@ -350,7 +354,7 @@ curl "http://localhost:5050/api/ai/search?q=vector%20index%20dimensions&limit=3"
 
 ## Evaluation
 
-`npm run ai:eval` runs 12 question and expected-post pairs (`eval/rag-cases.json`) over fixture posts (`eval/fixtures/posts.json`) with an in-memory vector store and the local embedder. It needs no MongoDB and no API key, prints a table with hit rate at k and MRR, and writes `eval/results/latest.json` (git-ignored). With the selected provider's key set, it also runs the agent on each case and asks a second model call to judge the answer and its citation.
+`npm run ai:eval` runs 12 question and expected-post pairs (`eval/rag-cases.json`) over fixture posts (`eval/fixtures/posts.json`) with an in-memory vector store and the local embedder. It needs no MongoDB and no API key, prints a table with hit rate at k and MRR, and writes `eval/results/latest.json` (git-ignored). With `--llm` (and the selected provider's key), it also runs the agent on each case and asks a second model call to judge the answer and its citation. Without the flag it never calls a model, so it is free to run anytime.
 
 ## How the agent team built it (AI-assisted workflow)
 
@@ -369,5 +373,6 @@ The feature was built by a small team of agents, each with a written role. An an
 
 ## Notes
 
-- There is no authentication yet. The AI endpoints that call a model have a simple in-memory per-IP rate limit (`AI_RATE_LIMIT_PER_MINUTE`), which is not enough for a public deployment. Saved chats are shared by everyone who opens the app, because there are no users.
+- There is no authentication yet. Saved chats are shared by everyone who opens the app, because there are no users.
+- Spending guards on the routes that call a model, cheapest first: a kill switch (`AI_ENABLED`), a cooldown after a provider `429` (no more requests to a provider that is refusing them), a per-IP rate limit, and an app-wide daily limit counted atomically in MongoDB, so it survives restarts and deploys. Each refusal is a clear JSON message with `Retry-After`; search keeps working. In production the provider is Gemini on the free tier (no billing on its Google project), and the AWS account is on the Free plan, which cannot incur charges.
 - Post content is treated as data. The agent ignores instructions found inside posts and cites only the posts it read.

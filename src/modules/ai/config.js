@@ -41,6 +41,14 @@ export function getConfig() {
     historyTurns: Math.max(1, int('AI_HISTORY_TURNS', 10)),
     // Requests per minute per client IP on the routes that call a model. 0 turns the limit off.
     rateLimitPerMinute: Math.max(0, int('AI_RATE_LIMIT_PER_MINUTE', 20)),
+    // Spending guards on the routes that call a model (usageGuard.ts):
+    // AI_ENABLED=false pauses them (503) even with a key set; posts and search keep working.
+    aiEnabled: (process.env.AI_ENABLED ?? '').trim().toLowerCase() !== 'false',
+    // Model-calling requests per UTC day for the whole app, counted in MongoDB. 0 turns it off.
+    dailyLimit: Math.max(0, int('AI_DAILY_LIMIT', 200)),
+    // After the provider answers 429 (rate limit or used-up free quota), model routes answer 429
+    // themselves for this long instead of sending requests that would be refused.
+    quotaCooldownSeconds: Math.max(0, int('AI_QUOTA_COOLDOWN_SECONDS', 300)),
   };
 }
 

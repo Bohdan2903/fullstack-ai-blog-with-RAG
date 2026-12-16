@@ -2,6 +2,7 @@ import express from 'express';
 import AiController from './ai.controller.js';
 import { isAiConfigured } from './config.js';
 import { aiRateLimit } from './rateLimit.js';
+import { aiEnabledGuard, dailyLimitGuard, providerCooldownGuard } from './usageGuard.ts';
 
 const router = express.Router();
 
@@ -19,10 +20,13 @@ router.get('/search', AiController.search);
 router.get('/threads', AiController.listThreads);
 router.get('/threads/:id', AiController.getThread);
 router.delete('/threads/:id', AiController.deleteThread);
-// Model calls cost money (or free-tier quota): these routes are also rate limited per client.
-router.post('/ask', requireAiKey, aiRateLimit, AiController.ask);
-router.post('/chat', requireAiKey, aiRateLimit, AiController.chat);
-router.post('/posts/:id/summary', requireAiKey, aiRateLimit, AiController.summary);
-router.post('/posts/:id/tags', requireAiKey, aiRateLimit, AiController.tags);
+// Model calls cost money (or free-tier quota). Guards, cheapest first: kill switch, key, provider
+// cooldown after a 429, per-client rate limit, then the app-wide daily limit (counted last, so a
+// refused request does not use it up).
+const modelGuards = [aiEnabledGuard, requireAiKey, providerCooldownGuard, aiRateLimit, dailyLimitGuard];
+router.post('/ask', ...modelGuards, AiController.ask);
+router.post('/chat', ...modelGuards, AiController.chat);
+router.post('/posts/:id/summary', ...modelGuards, AiController.summary);
+router.post('/posts/:id/tags', ...modelGuards, AiController.tags);
 
 export default router;

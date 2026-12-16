@@ -1,7 +1,10 @@
 // Maps provider failures (Anthropic, Gemini, through LangChain or the AI SDK) to a status and a
 // message that is safe to show. Raw upstream text is logged, never sent to the client.
 
-const RATE_LIMIT = 'The AI provider rate limit was reached. Wait a minute and try again.';
+// A 429 may be the per-minute limit or a used-up free (daily) quota, so no "wait a minute".
+// usageGuard.ts answers with the same text while its cooldown is open.
+export const RATE_LIMIT =
+  'The AI provider rate limit or free quota was reached. Try again in a few minutes; posts and search still work.';
 const OVERLOADED = 'The AI model is busy right now. Try again in a moment.';
 const GENERIC = 'AI model request failed';
 

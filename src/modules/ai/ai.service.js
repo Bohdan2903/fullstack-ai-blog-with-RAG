@@ -5,6 +5,7 @@ import { summarizePost, suggestTags } from './agent/actions.js';
 import { createRetriever } from './rag/retriever.js';
 import { getConfig } from './config.js';
 import { classifyAiError } from './errors.js';
+import { noteProviderStatus } from './usageGuard.ts';
 
 // Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502.
 export class UpstreamError extends Error {
@@ -18,6 +19,7 @@ export class UpstreamError extends Error {
 const upstream = (err) => {
   if (err instanceof UpstreamError) return err;
   const { status, message } = classifyAiError(err);
+  noteProviderStatus(status);
   return new UpstreamError(message, err, status);
 };
 
