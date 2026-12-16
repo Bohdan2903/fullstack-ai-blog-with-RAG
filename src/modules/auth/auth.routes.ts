@@ -31,6 +31,8 @@ authRouter.get('/options', AuthController.options);
 authRouter.post('/verify-email', authRateLimit, validateBody(verifyEmailSchema), AuthController.verifyEmail);
 authRouter.post('/resend-verification', authRateLimit, requireAuth, AuthController.resendVerification);
 authRouter.post('/forgot-password', authRateLimit, validateBody(forgotPasswordSchema), AuthController.forgotPassword);
+authRouter.get('/google', authRateLimit, AuthController.googleStart);
+authRouter.get('/google/callback', authRateLimit, AuthController.googleCallback);
 authRouter.post('/reset-password', authRateLimit, validateBody(resetPasswordSchema), AuthController.resetPassword);
 
 export default authRouter;
