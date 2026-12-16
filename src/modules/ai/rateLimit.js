@@ -1,4 +1,4 @@
-import { getConfig } from './ai/config.js';
+import { getConfig } from './config.js';
 
 // Fixed one-minute window per client IP, in memory (one process). Guards the routes that call a
 // paid model; the limit is read from AI_RATE_LIMIT_PER_MINUTE on every request, 0 turns it off.

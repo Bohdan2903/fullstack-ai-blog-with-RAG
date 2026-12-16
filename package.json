@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "description": "",
   "type": "module",
-  "main": "index.ts",
+  "main": "src/index.ts",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node --watch --env-file=.env index.ts",
-    "start": "node index.ts",
+    "dev": "node --watch --env-file=.env src/index.ts",
+    "start": "node src/index.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test",
     "ai:create-index": "node --env-file-if-exists=.env scripts/create-index.js",

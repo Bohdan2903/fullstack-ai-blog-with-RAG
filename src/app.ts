@@ -1,9 +1,10 @@
 import express, { type Request, type Response } from 'express';
 import mongoose from 'mongoose';
 import fileUpload from 'express-fileupload';
-import router from './router.ts';
-import { STATIC_DIR, MAX_UPLOAD_BYTES } from './FileService.ts';
-import { errorHandler, notFound } from './errorHandler.ts';
+import router from './routes.ts';
+import { STATIC_DIR } from './config/paths.ts';
+import { MAX_UPLOAD_BYTES } from './modules/posts/files.service.ts';
+import { errorHandler, notFound } from './shared/http/errorHandler.ts';
 
 // Uploaded files are images, but files stored before the type check may not be. nosniff keeps the
 // browser on the served type, and the sandbox CSP stops any HTML among them from running scripts.

@@ -4,9 +4,9 @@ import { existsSync, unlinkSync, writeFileSync, readdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import mongoose from 'mongoose';
-import Post from '../Post.ts';
-import { createIndexer } from '../ai/indexer.js';
-import { MemoryVectorStore } from '../ai/vectorStore.js';
+import Post from '../src/modules/posts/post.model.ts';
+import { createIndexer } from '../src/modules/ai/rag/indexer.js';
+import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.js';
 import { FakeEmbeddings, baseEnv, startApp, fakeMongoDoc, postJson } from './fakes.js';
 
 // Posts CRUD over HTTP. Post model methods are stubbed, so no MongoDB is needed.

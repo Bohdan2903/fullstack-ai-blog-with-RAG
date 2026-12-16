@@ -1,5 +1,5 @@
 import { Embeddings } from '@langchain/core/embeddings';
-import { getConfig } from './config.js';
+import { getConfig } from '../config.js';
 
 // Local sentence embeddings (no API key). The model is downloaded on first use and kept for the
 // process lifetime. @huggingface/transformers is imported lazily so importing this file is cheap.

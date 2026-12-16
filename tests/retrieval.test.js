@@ -1,9 +1,9 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRetriever } from '../ai/retriever.js';
-import { createIndexer } from '../ai/indexer.js';
-import { chunkPost, embeddingInput } from '../ai/chunking.js';
-import { MemoryVectorStore } from '../ai/vectorStore.js';
+import { createRetriever } from '../src/modules/ai/rag/retriever.js';
+import { createIndexer } from '../src/modules/ai/rag/indexer.js';
+import { chunkPost, embeddingInput } from '../src/modules/ai/rag/chunking.js';
+import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.js';
 import { FakeEmbeddings, baseEnv } from './fakes.js';
 
 const POSTS = [

@@ -27,6 +27,6 @@
     "checkJs": false,
     "resolveJsonModule": true
   },
-  "include": ["*.ts", "*.js", "ai/**/*", "scripts/**/*", "tests/**/*"],
+  "include": ["src/**/*", "scripts/**/*", "tests/**/*"],
   "exclude": ["node_modules", "client", "eval/results", "static", "infra", "deploy"]
 }

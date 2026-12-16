@@ -1,4 +1,4 @@
-import { getConfig } from './config.js';
+import { getConfig } from '../config.js';
 
 // Chunk-level vector search grouped to source posts: each post appears once, best chunk wins (FR-9).
 export function createRetriever({ vectorStore, embeddings }) {

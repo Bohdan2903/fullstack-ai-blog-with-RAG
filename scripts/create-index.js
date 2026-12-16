@@ -2,7 +2,7 @@
 // Creates the Atlas Vector Search index on post_chunks and the regular postId index, then polls
 // until the vector index is queryable. Never run at server start. Writes to the remote cluster.
 import mongoose from 'mongoose';
-import { getConfig, CHUNK_COLLECTION } from '../ai/config.js';
+import { getConfig, CHUNK_COLLECTION } from '../src/modules/ai/config.js';
 
 const TIMEOUT_MS = 5 * 60 * 1000;
 const POLL_MS = 5000;

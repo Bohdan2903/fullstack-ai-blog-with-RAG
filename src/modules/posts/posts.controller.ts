@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
-import PostService from './PostService.ts';
-import HttpError from './HttpError.ts';
+import PostService from './posts.service.ts';
+import HttpError from '../../shared/http/HttpError.ts';
 
 type IdParams = { id: string };
 

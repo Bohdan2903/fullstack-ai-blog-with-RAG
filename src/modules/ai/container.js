@@ -2,14 +2,14 @@
 // Nothing heavy is loaded at import time: the embedder model, the Mongo collection handles and the
 // checkpointer are created on first use.
 import mongoose from 'mongoose';
-import { createLanguageModel } from './languageModel.js';
-import { createChatModel } from './models.js';
-import { LocalEmbeddings } from './embeddings.js';
-import { AtlasVectorStore } from './vectorStore.js';
-import { createIndexer } from './indexer.js';
+import { createLanguageModel } from './agent/languageModel.js';
+import { createChatModel } from './agent/models.js';
+import { LocalEmbeddings } from './rag/embeddings.js';
+import { AtlasVectorStore } from './rag/vectorStore.js';
+import { createIndexer } from './rag/indexer.js';
 import { getConfig, CHUNK_COLLECTION } from './config.js';
-import { MongoPostsRepo } from './postsRepo.js';
-import { MongoThreadsRepo } from './threadsRepo.js';
+import { MongoPostsRepo } from './repos/postsRepo.js';
+import { MongoThreadsRepo } from './repos/threadsRepo.js';
 
 // Tests pass fakes: { chatModel(opts), languageModel, embeddings, vectorStore, checkpointer, posts, threads, indexer }.
 // checkpointer may be a value or a promise.

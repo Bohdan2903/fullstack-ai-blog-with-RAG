@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { unlink } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { UploadedFile } from 'express-fileupload';
-import HttpError from './HttpError.ts';
+import HttpError from '../../shared/http/HttpError.ts';
+import { createFileStorage, type FileStorage } from '../../shared/storage/index.ts';
 
-// Uploaded pictures live next to this file, not relative to the directory the server is started from.
-export const STATIC_DIR = fileURLToPath(new URL('./static/', import.meta.url));
 export const MAX_UPLOAD_MB = 5;
 export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
@@ -23,7 +19,14 @@ const IMAGE_TYPES: Record<string, string> = {
 // Only names this service generated (a UUID plus an extension) are ever deleted.
 const STORED_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w{1,5}$/i;
 
-class FileService {
+// Post pictures: validation and naming here, the bytes go to a FileStorage (local disk for now).
+export class FileService {
+  readonly storage: FileStorage;
+
+  constructor(storage: FileStorage) {
+    this.storage = storage;
+  }
+
   // express-fileupload gives an array when a field has several files; only one is accepted.
   async saveFile(file: UploadedFile | UploadedFile[]): Promise<string> {
     if (Array.isArray(file)) throw new HttpError(400, 'Send one picture file');
@@ -31,7 +34,7 @@ class FileService {
     const extension = IMAGE_TYPES[file.mimetype];
     if (!extension) throw new HttpError(415, 'The picture must be PNG, JPEG, GIF, WebP or AVIF');
     const fileName = randomUUID() + extension;
-    await file.mv(path.join(STATIC_DIR, fileName));
+    await this.storage.save(fileName, file);
     return fileName;
   }
 
@@ -39,12 +42,11 @@ class FileService {
   async removeFile(fileName: string | null | undefined): Promise<void> {
     if (typeof fileName !== 'string' || !STORED_NAME.test(fileName)) return;
     try {
-      await unlink(path.join(STATIC_DIR, fileName));
+      await this.storage.remove(fileName);
     } catch (err) {
-      const { code, message } = err as NodeJS.ErrnoException;
-      if (code !== 'ENOENT') console.error(`[files] could not delete ${fileName}:`, message);
+      console.error(`[files] could not delete ${fileName}:`, (err as Error).message);
     }
   }
 }
 
-export default new FileService();
+export default new FileService(createFileStorage());

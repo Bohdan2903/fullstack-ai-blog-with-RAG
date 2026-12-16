@@ -1,6 +1,6 @@
 import express from 'express';
-import AiController from './AiController.js';
-import { isAiConfigured } from './ai/config.js';
+import AiController from './ai.controller.js';
+import { isAiConfigured } from './config.js';
 import { aiRateLimit } from './rateLimit.js';
 
 const router = express.Router();

@@ -7,11 +7,11 @@ import { MemorySaver } from '@langchain/langgraph';
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { getConfig, isAiConfigured } from '../ai/config.js';
-import { createChatModel } from '../ai/models.js';
-import { createLanguageModel } from '../ai/languageModel.js';
-import { buildGraph, turnInput } from '../ai/graph.js';
-import { summarizePost, suggestTags } from '../ai/actions.js';
+import { getConfig, isAiConfigured } from '../src/modules/ai/config.js';
+import { createChatModel } from '../src/modules/ai/agent/models.js';
+import { createLanguageModel } from '../src/modules/ai/agent/languageModel.js';
+import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';
+import { summarizePost, suggestTags } from '../src/modules/ai/agent/actions.js';
 import { baseEnv, memoryWorld } from './fakes.js';
 
 const POSTS = [

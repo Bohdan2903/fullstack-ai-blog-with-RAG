@@ -2,8 +2,8 @@
 // Deletes all chunks in post_chunks and re-indexes every post in `posts`. Idempotent (AC-5).
 // Writes to the remote cluster: run it yourself, not from an agent.
 import mongoose from 'mongoose';
-import Post from '../Post.ts';
-import { getAiDeps } from '../ai/container.js';
+import Post from '../src/modules/posts/post.model.ts';
+import { getAiDeps } from '../src/modules/ai/container.js';
 
 async function main() {
   if (!process.env.DB_URL) throw new Error('DB_URL is not set (see .env.example).');

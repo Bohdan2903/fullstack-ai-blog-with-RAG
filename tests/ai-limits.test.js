@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MemorySaver } from '@langchain/langgraph';
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
-import { recentHistory } from '../ai/graph.js';
-import { MemoryThreadsRepo } from '../ai/threadsRepo.js';
+import { recentHistory } from '../src/modules/ai/agent/graph.js';
+import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.js';
 import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson } from './fakes.js';
 
 // Cost and abuse limits on the AI routes: history sent to the model, one-off questions, client

@@ -2,8 +2,8 @@ import { StateGraph, Annotation, START, END, messagesStateReducer, getWriter } f
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
 import { z } from 'zod';
-import { getConfig } from './config.js';
-import { createRetriever } from './retriever.js';
+import { getConfig } from '../config.js';
+import { createRetriever } from '../rag/retriever.js';
 import { createTools } from './tools.js';
 import {
   NOT_FOUND_ANSWER,

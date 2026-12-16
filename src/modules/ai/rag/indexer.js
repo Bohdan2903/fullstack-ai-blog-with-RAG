@@ -1,5 +1,5 @@
 import { chunkPost, embeddingInput } from './chunking.js';
-import { getConfig } from './config.js';
+import { getConfig } from '../config.js';
 
 // Indexing used by the services (on write) and by scripts (reindex).
 // Callers catch and log errors: a failed index must not fail the post write (FR-6).

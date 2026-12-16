@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import type { Server } from 'node:http';
 import { createApp } from './app.ts';
-import { getAiDeps } from './ai/container.js';
+import { getAiDeps } from './modules/ai/container.js';
 
 const DB_URL = process.env.DB_URL;
 const port = process.env.PORT || 5050;

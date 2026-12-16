@@ -1,6 +1,6 @@
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
-import { getConfig } from './config.js';
+import { getConfig } from '../config.js';
 
 // LangChain chat model for the selected provider (LLM_PROVIDER). One instance per call: cheap to
 // build, and it reads the key at request time. The graph only uses invoke, bindTools and
