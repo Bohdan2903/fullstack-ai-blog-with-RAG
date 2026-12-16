@@ -1,0 +1,28 @@
+# Build context of the API image (Dockerfile in the repo root).
+# Host dependencies are built for macOS; the image installs its own for Linux.
+node_modules
+client
+.git
+.github
+.idea
+.vscode
+.claude
+.DS_Store
+
+# Secrets never go into an image: they are passed at run time (env_file, SSM, ...).
+.env
+.env.*
+!.env.example
+
+# Not needed at run time
+tests
+eval/results
+docs
+*.log
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# Uploads live in a volume, not in the image
+static/*
+!static/.gitkeep

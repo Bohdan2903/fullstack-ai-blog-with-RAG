@@ -1,0 +1,36 @@
+# The whole app in containers: `docker compose up --build`, then open http://localhost:8080
+#   web: React build served by Caddy, proxies /api and uploaded pictures to the API
+#   api: Express + RAG + agent; MongoDB is external (Atlas, from DB_URL in .env)
+name: posts-ai
+
+services:
+  api:
+    build: .
+    image: posts-ai-api
+    env_file: .env
+    environment:
+      PORT: "5050"
+      # One proxy hop (Caddy) in front: req.ip is the client, so the AI rate limit is per client.
+      TRUST_PROXY: "1"
+    volumes:
+      - uploads:/app/static
+    restart: unless-stopped
+    # Not published on the host: only "web" talks to it. Uncomment to call the API directly.
+    # ports:
+    #   - "5050:5050"
+
+  web:
+    build: ./client
+    image: posts-ai-web
+    environment:
+      SITE_ADDRESS: ":80"
+      API_UPSTREAM: "api:5050"
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  uploads:
