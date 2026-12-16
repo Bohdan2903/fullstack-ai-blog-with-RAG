@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 //                               warning), so tokens stop working on restart.
 //   BCRYPT_COST                 bcrypt work factor (default 12; tests use 4)
 //   REFRESH_TOKEN_DAYS          refresh token lifetime (default 30)
-//   AUTH_RATE_LIMIT_PER_MINUTE  register/login/refresh per client IP (default 10, 0 = off)
+//   AUTH_RATE_LIMIT_PER_MINUTE  register/login per client IP (default 10, refresh 6x, 0 = off)
 
 export const ACCESS_TOKEN_SECONDS = 15 * 60;
 export const REFRESH_COOKIE = 'refresh_token';

@@ -21,7 +21,7 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 - **Validation** (zod, every endpoint with a body): `400 { "message": "Invalid request body", "errors": [{ "field", "message" }] }`. Register: `email` a valid address (stored lower-cased), `password` 8 to 72 characters, `name` 1 to 50 characters after trimming. Login: `email` and `password` non-empty.
 - Registration always creates role `user`; a `role` in the body is ignored. The first admin is set with `npm run auth:make-admin -- <email>`.
 - Login answers the same `401` for an unknown email and a wrong password.
-- `register`, `login` and `refresh` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10).
+- `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load.
 - Missing or invalid access token on a protected route: `401 { "message": "Authentication required" }`. Logged in but not allowed: `403 { "message": "..." }`.
 
 Who may do what:

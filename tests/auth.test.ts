@@ -110,9 +110,10 @@ describe('register and login', () => {
     assert.deepEqual(await readJson<ErrorBody>(wrong), await readJson<ErrorBody>(unknown));
   });
 
-  test('register, login and refresh share a per-IP rate limit', async () => {
+  test('register and login share a per-IP rate limit; page-load refreshes do not use it up', async () => {
     restoreEnv();
     restoreEnv = baseEnv({ AUTH_RATE_LIMIT_PER_MINUTE: 2 });
+    for (let i = 0; i < 5; i++) assert.equal((await refresh()).status, 401, 'refresh has its own budget');
     await login({ email: 'a@b.co', password: 'x' });
     await login({ email: 'a@b.co', password: 'x' });
     const third = await register(ANN);

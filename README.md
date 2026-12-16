@@ -275,7 +275,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `JWT_SECRET` | in production | random per start | Access-token signing key, at least 32 characters |
 | `BCRYPT_COST` | no | `12` | bcrypt work factor (4 to 15) |
 | `REFRESH_TOKEN_DAYS` | no | `30` | Refresh token lifetime |
-| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Register, login and refresh per client IP per minute; `0` turns it off |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Register and login per client IP per minute (refresh: six times that, since the client refreshes on every page load); `0` turns it off |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
 | `LLM_PROVIDER` | no | `anthropic` | `anthropic` (Claude) or `gemini` |
 | `ANTHROPIC_API_KEY` | with `anthropic` | - | Anthropic API key. Without the selected provider's key the AI routes return `503` |

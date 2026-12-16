@@ -14,10 +14,16 @@ const authRateLimit = createRateLimit({
   limit: () => getAuthConfig().rateLimitPerMinute,
   message: 'Too many attempts. Wait a minute and try again.',
 });
+// The client refreshes on every page load, so refresh has its own, looser budget: reloading the
+// page must not use up the login attempts. A refresh token is 256 random bits, nothing to guess.
+const refreshRateLimit = createRateLimit({
+  limit: () => getAuthConfig().rateLimitPerMinute * 6,
+  message: 'Too many attempts. Wait a minute and try again.',
+});
 
 authRouter.post('/register', authRateLimit, validateBody(registerSchema), AuthController.register);
 authRouter.post('/login', authRateLimit, validateBody(loginSchema), AuthController.login);
-authRouter.post('/refresh', authRateLimit, AuthController.refresh);
+authRouter.post('/refresh', refreshRateLimit, AuthController.refresh);
 authRouter.post('/logout', AuthController.logout);
 authRouter.get('/me', requireAuth, AuthController.me);
 

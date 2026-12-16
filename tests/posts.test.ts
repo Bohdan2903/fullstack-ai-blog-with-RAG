@@ -368,6 +368,16 @@ describe('picture uploads', () => {
     assert.equal(existsSync(old.file), false, 'the old file is gone');
   });
 
+  test('an edit without a file keeps the stored picture', async (t) => {
+    const old = storedPicture(t);
+    const id = new mongoose.Types.ObjectId();
+    const store = mockPostMethods(t, { id, oldPicture: old.name });
+    const res = await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'Only the title' }, token);
+    assert.equal(res.status, 200);
+    assert.equal('picture' in store.changes, false);
+    assert.ok(existsSync(old.file), 'the picture is still there');
+  });
+
   test('deleting a post deletes its picture', async (t) => {
     const old = storedPicture(t);
     mockPostMethods(t, { oldPicture: old.name });
