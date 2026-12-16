@@ -28,6 +28,7 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 - Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
 - Request bodies validated with zod: `400` with a message per field
 - A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only
+- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
 
 **Blog**
 - Posts CRUD with image upload (type and size checked, stored behind a storage interface that is ready for S3)
@@ -148,6 +149,7 @@ src/
                             # tokens (JWT), passwords (bcrypt), schemas (zod)
                             # accountMail.service (verify, reset), google + googleAuth.service
       db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations
+    admin/                  # admin.routes (requireAuth + requireRole), stats and user roles
     posts/                  # posts.routes, posts.controller, posts.service, post.model (Mongoose),
                             # files.service (picture validation and naming, uses FileStorage)
     ai/                     # ai.routes, ai.controller, ai.service, rateLimit, config, errors,
@@ -349,6 +351,14 @@ Reading posts and semantic search are public. Writing posts and every route that
 | POST | `/auth/forgot-password` | `{ email }` → `202`, the same whether or not the account exists |
 | POST | `/auth/reset-password` | `{ token, password }` → `204`, every session ends |
 | GET | `/auth/google` → `/auth/google/callback` | Google sign-in (page navigations, not fetch) |
+
+### Admin (role `admin`; `401` without a login, `403` for other users)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/admin/stats` | Users, posts, chats, AI usage (today, last 7 days, top users), settings |
+| GET | `/admin/users?page=&limit=&q=` | Users, newest first, search by email or name |
+| PATCH | `/admin/users/:id/role` | `{ role: "user" \| "admin" }`; not your own role; taking admin away ends their sessions |
 
 `GET /health` returns `200 {"status":"ok","db":"up"}` while MongoDB is connected and `503` otherwise. Docker and deploy checks use it.
 

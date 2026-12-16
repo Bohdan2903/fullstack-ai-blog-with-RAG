@@ -16,6 +16,7 @@ export default function Header() {
         <NavLink to="/" end>Posts</NavLink>
         {user && <NavLink to="/posts/new">New post</NavLink>}
         {user && <NavLink to="/ask">Ask the blog</NavLink>}
+        {user?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
       </nav>
       <div className="account">
         {user ? (

@@ -135,3 +135,55 @@ export interface ValidationIssue {
 export interface ValidationErrorBody extends ErrorBody {
   errors: ValidationIssue[];
 }
+
+// Admin (API_CONTRACT 0.2). Every /api/admin route needs the admin role.
+// GET /api/admin/stats
+export interface AdminStats {
+  users: { total: number; verified: number; admins: number; google: number; newLast7Days: number };
+  posts: {
+    total: number;
+    // Posts from before logins: admin-only to edit.
+    withoutOwner: number;
+    newLast7Days: number;
+    topAuthors: { name: string; count: number }[];
+  };
+  chats: { total: number };
+  ai: {
+    enabled: boolean;
+    configured: boolean;
+    provider: string;
+    model: string;
+    // Daily limits; 0 means no limit.
+    dailyLimit: number;
+    userDailyLimit: number;
+    usedToday: number;
+    // Seconds left of the pause after the provider answered 429 (0 = none).
+    cooldownSeconds: number;
+    // Seven entries, oldest first, today last, zeros included. Days are UTC (YYYY-MM-DD).
+    last7Days: { day: string; count: number }[];
+    // At most 5, largest first. name is null for a deleted user.
+    topUsersToday: { userId: string; name: string | null; count: number }[];
+  };
+  features: { email: boolean; google: boolean };
+}
+
+// One row of GET /api/admin/users.
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  emailVerified: boolean;
+  hasPassword: boolean;
+  google: boolean;
+  createdAt: string;
+}
+
+// GET /api/admin/users?page=&limit=&q=, newest first.
+export interface AdminUsersPage {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+}

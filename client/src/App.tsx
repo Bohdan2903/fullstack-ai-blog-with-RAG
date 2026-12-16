@@ -8,6 +8,7 @@ import RegisterPage from './pages/RegisterPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
+import AdminPage from './pages/AdminPage';
 import Header from './components/Header';
 import VerifyBanner from './components/VerifyBanner';
 import RequireAuth from './auth/RequireAuth';
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="/posts/:id" element={<PostPage />} />
           <Route path="/ask" element={<RequireAuth><AskPage /></RequireAuth>} />
           <Route path="/ask/:threadId" element={<RequireAuth><AskPage /></RequireAuth>} />
+          <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
           <Route path="*" element={<p className="empty">Page not found.</p>} />
         </Routes>
       </main>
