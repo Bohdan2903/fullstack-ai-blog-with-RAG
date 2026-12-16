@@ -24,7 +24,7 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 - Sign-up, login, logout; roles `user` and `admin` (`npm run auth:make-admin -- <email>`)
 - Email verification and password reset by mail: single-use links (only a hash stored), the same answer for unknown emails, one mail a minute per user
 - Sign in with Google (OpenID Connect: authorization code with PKCE, `state`, `nonce`, ID token checked against Google's keys); links to an existing account only through a verified email
-- Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL
+- Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL; a copied token used again revokes that whole login (token families)
 - Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
 - Request bodies validated with zod: `400` with a message per field
 - A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only

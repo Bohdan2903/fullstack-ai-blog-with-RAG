@@ -16,7 +16,7 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 |---|---|---|---|---|
 | POST | `/api/auth/register` | `{ "email", "password", "name" }` | `201` `AuthResult` + refresh cookie | `400` validation, `409` email taken, `429` |
 | POST | `/api/auth/login` | `{ "email", "password" }` | `200` `AuthResult` + refresh cookie | `400` validation, `401` "Invalid email or password", `429` |
-| POST | `/api/auth/refresh` | - (refresh cookie) | `200` `AuthResult` + a new refresh cookie (rotation) | `401` missing, unknown or expired token (cookie cleared), `429` |
+| POST | `/api/auth/refresh` | - (refresh cookie) | `200` `AuthResult` + a new refresh cookie (rotation) | `401` missing, unknown, expired or already used token (cookie cleared), `429`. A used token presented again more than 30 s after its use revokes every token of that login (reuse detection); logout also ends the whole login |
 | POST | `/api/auth/logout` | - (refresh cookie) | `204`, the token is revoked and the cookie cleared | - |
 | GET | `/api/auth/me` | - (`Authorization: Bearer`) | `200` `User` | `401` |
 

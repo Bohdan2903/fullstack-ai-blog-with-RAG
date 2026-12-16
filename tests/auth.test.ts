@@ -4,8 +4,9 @@ import { test, describe, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict';
 import { SignJWT } from 'jose';
 import { eq } from 'drizzle-orm';
-import { users } from '../src/modules/auth/db/schema.ts';
+import { refreshTokens, users } from '../src/modules/auth/db/schema.ts';
 import AuthService from '../src/modules/auth/auth.service.ts';
+import { hashRefreshToken } from '../src/modules/auth/tokens.ts';
 import { baseEnv, startApp, startDb, postJson, readJson, tokenFor, ALICE, type TestApp } from './fakes.ts';
 
 interface AuthBody {
@@ -173,5 +174,35 @@ describe('access tokens', () => {
 
     const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: ALICE.id, role: 'admin', name: 'x' })).toString('base64url')}.`;
     assert.equal((await me(none)).status, 401, 'alg none');
+  });
+});
+
+describe('refresh token reuse', () => {
+  test('two tabs refreshing at once: the late one is refused, nothing is revoked', async () => {
+    const first = refreshCookie(await register(ANN));
+    const rotated = await refresh(first);
+    assert.equal(rotated.status, 200);
+    assert.equal((await refresh(first)).status, 401, 'a token works once');
+    assert.equal((await refresh(refreshCookie(rotated))).status, 200, 'the newer token still works');
+  });
+
+  test('a copied token used later revokes the whole login; logout ends the login everywhere', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const first = refreshCookie(await register(ANN));
+    const second = refreshCookie(await refresh(first));
+    const third = refreshCookie(await refresh(second));
+    // A minute later, someone presents the first token again.
+    const firstHash = hashRefreshToken(decodeURIComponent(first.slice('refresh_token='.length)));
+    await db.db.update(refreshTokens).set({ usedAt: new Date(Date.now() - 60_000) }).where(eq(refreshTokens.tokenHash, firstHash));
+    assert.equal((await refresh(first)).status, 401);
+    assert.equal((await refresh(third)).status, 401, "the owner's current token is revoked too");
+    assert.ok(warn.mock.calls.some((c) => String(c.arguments[0]).includes('refresh token was presented again')));
+
+    // Another login is a separate family: unaffected by the revocation, ended by its own logout.
+    const other = refreshCookie(await login(ANN));
+    const otherNext = refreshCookie(await refresh(other));
+    const out = await fetch(`${app.url}/api/auth/logout`, { method: 'POST', headers: { cookie: otherNext } });
+    assert.ok(out.status < 300);
+    assert.deepEqual(await db.db.select().from(refreshTokens), [], 'no token of either login is left');
   });
 });
