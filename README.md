@@ -289,6 +289,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `APP_URL` | in production, for mail and Google | `http://localhost:5173` | The site's public origin: links in mails and the Google redirect URI. Terraform sets it in production |
 | `SMTP_USER`, `SMTP_PASS` | no | - | Outgoing mail (Gmail: the address and an app password). Without them a dev server prints mails to the console and a production server has mail off |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | no | `smtp.gmail.com`, `465`, `SMTP_USER` | Another SMTP server, or a sender name |
+| `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app (per process); over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | - | Google sign-in (OAuth client, redirect URI `<APP_URL>/api/auth/google/callback`). Without them the button is hidden |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
 | `LLM_PROVIDER` | no | `anthropic` | `anthropic` (Claude) or `gemini` |

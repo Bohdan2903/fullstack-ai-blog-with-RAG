@@ -27,6 +27,33 @@ function mailSetup(): { mailer: Mailer; base: string } | null {
 
 export const mailEnabled = (): boolean => mailSetup() !== null;
 
+// Anyone can sign up with any address, so the site can be made to mail strangers. Mails carry no
+// user-written text (no name), and the whole app sends at most MAIL_DAILY_LIMIT a UTC day (default
+// 100, counted per process), well under Gmail's own daily cap. Over it, mails are skipped.
+let mailDay = '';
+let mailsToday = 0;
+function withinDailyMailCap(): boolean {
+  const limit = Number.parseInt(process.env.MAIL_DAILY_LIMIT ?? '', 10);
+  const cap = Number.isNaN(limit) ? 100 : Math.max(0, limit);
+  const day = new Date().toISOString().slice(0, 10);
+  if (day !== mailDay) {
+    mailDay = day;
+    mailsToday = 0;
+  }
+  if (mailsToday >= cap) {
+    console.warn('[mail] daily mail limit reached; mail skipped');
+    return false;
+  }
+  mailsToday += 1;
+  return true;
+}
+
+// Tests start every case with a fresh count.
+export function resetMailCap() {
+  mailDay = '';
+  mailsToday = 0;
+}
+
 // Replaces the user's earlier link of this kind with a new one. Null when one was issued less than a
 // minute ago.
 async function issueToken(userId: string, purpose: EmailTokenPurpose): Promise<string | null> {
@@ -72,16 +99,17 @@ const link = (base: string, page: string, token: string) => `${base}/${page}?tok
 
 class AccountMailService {
   // Sends the verification mail. False if one was sent less than a minute ago.
-  async sendVerification(user: Pick<User, 'id' | 'email' | 'name'>): Promise<boolean> {
+  async sendVerification(user: Pick<User, 'id' | 'email'>): Promise<boolean> {
     const setup = mailSetup();
     if (!setup) throw new HttpError(503, MAIL_OFF);
     const token = await issueToken(user.id, 'verify');
     if (!token) return false;
+    if (!withinDailyMailCap()) return true;
     await setup.mailer.send({
       to: user.email,
       subject: 'Confirm your email',
       text: [
-        `Hi ${user.name},`,
+        'Hi,',
         '',
         'Open this link to confirm your email address for the blog:',
         link(setup.base, 'verify-email', token),
@@ -119,12 +147,12 @@ class AccountMailService {
     const [user] = await getDb().select().from(users).where(eq(users.email, email)).limit(1);
     if (!user) return;
     const token = await issueToken(user.id, 'reset');
-    if (!token) return;
+    if (!token || !withinDailyMailCap()) return;
     await setup.mailer.send({
       to: user.email,
       subject: 'Reset your password',
       text: [
-        `Hi ${user.name},`,
+        'Hi,',
         '',
         'Someone (hopefully you) asked to reset the password for your blog account. Open this link to choose a new one:',
         link(setup.base, 'reset-password', token),

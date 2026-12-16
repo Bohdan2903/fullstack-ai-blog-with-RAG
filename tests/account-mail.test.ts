@@ -134,6 +134,17 @@ describe('password reset', () => {
     assert.equal(refreshed.status, 401, 'the old session is gone');
   });
 
+  test('mails carry no user-written text, and the app-wide daily cap skips mails over it', async () => {
+    restoreEnv();
+    restoreEnv = baseEnv({ APP_URL: 'https://blog.test', MAIL_DAILY_LIMIT: 1 });
+    const first = app.mailer.next();
+    assert.equal((await post('/register', { ...ANN, name: 'Buy cheap pills at spam.example' })).status, 201);
+    assert.doesNotMatch((await first).text, /spam\.example/);
+    assert.equal((await post('/register', { ...ANN, email: 'bob@example.com' })).status, 201);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(app.mailer.sent.length, 1, 'the second mail is over the cap');
+  });
+
   test('without mail on a production server: 503, and sign-up still works', async () => {
     setMailer(null);
     assert.equal((await post('/forgot-password', { email: ANN.email })).status, 503);

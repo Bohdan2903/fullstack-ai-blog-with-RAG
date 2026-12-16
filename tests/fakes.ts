@@ -24,6 +24,7 @@ import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
 import { setDb } from '../src/modules/auth/db/index.ts';
 import { emailTokens, oauthAccounts, refreshTokens, users } from '../src/modules/auth/db/schema.ts';
 import { MemoryMailer, setMailer } from '../src/shared/mail/mailer.ts';
+import { resetMailCap } from '../src/modules/auth/accountMail.service.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
 
@@ -58,6 +59,7 @@ const AI_ENV_KEYS = [
   'SMTP_USER',
   'SMTP_PASS',
   'MAIL_FROM',
+  'MAIL_DAILY_LIMIT',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
 ];
@@ -380,6 +382,7 @@ export async function startApp(deps: Partial<AiDeps> = {}): Promise<TestApp> {
   resetUsageGuards();
   const mailer = new MemoryMailer();
   setMailer(mailer);
+  resetMailCap();
   const server = createApp().listen(0);
   await once(server, 'listening');
   const address = server.address();
