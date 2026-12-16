@@ -5,7 +5,7 @@
 Please do not open a public issue for a security problem.
 
 Report it privately through GitHub: the repository's **Security** tab → **Report a vulnerability**
-([direct link](https://github.com/Bohdan2903/node-js-ai-rag/security/advisories/new)). Only the
+([direct link](https://github.com/Bohdan2903/fullstack-ai-blog-with-RAG/security/advisories/new)). Only the
 maintainer sees the report.
 
 Please include:
