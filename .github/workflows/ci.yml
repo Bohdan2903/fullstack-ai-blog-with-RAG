@@ -136,7 +136,7 @@ jobs:
             -H 'content-type: application/json' \
             -d '{"author":"CI","title":"Smoke test","content":"Containers start, connect to MongoDB and embed posts."}'
           echo
-          test "$(curl -fsS http://127.0.0.1:5050/api/posts | jq length)" -ge 1
+          test "$(curl -fsS http://127.0.0.1:5050/api/posts | jq .total)" -ge 1
 
           chunks=$(docker exec "${{ job.services.mongo.id }}" \
             mongosh ci --quiet --eval 'db.post_chunks.countDocuments()')

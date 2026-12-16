@@ -24,6 +24,15 @@ function pickFields(body: unknown): WritableFields {
   return fields;
 }
 
+export const DEFAULT_PAGE_SIZE = 10;
+export const MAX_PAGE_SIZE = 50;
+
+export interface ListQuery {
+  page: number;
+  limit: number;
+  tag?: string;
+}
+
 export interface TagCount {
   tag: string;
   count: number;
@@ -54,10 +63,15 @@ class PostService {
     return created;
   }
 
-  // All posts, newest first, optionally only those with `tag`.
-  async getAll(tag?: string) {
+  // One page of posts, newest first, optionally only those with `tag`. A page past the end is
+  // empty (the client shows a link back), not an error.
+  async list({ page, limit, tag }: ListQuery) {
     const filter = tag ? { tags: normalizeTag(tag) } : {};
-    return Post.find(filter).sort({ _id: -1 });
+    const [items, total] = await Promise.all([
+      Post.find(filter).sort({ _id: -1 }).skip((page - 1) * limit).limit(limit),
+      Post.countDocuments(filter),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
   }
 
   // The most used tags with their post counts, for the tag filter in the client.

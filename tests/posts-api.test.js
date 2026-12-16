@@ -254,9 +254,12 @@ describe('AC-22 PUT /api/posts with multipart picture', () => {
 describe('AC-25 existing CRUD status codes and bodies', () => {
   test('GET /api/posts returns the list as JSON', async (t) => {
     t.mock.method(Post, 'find', () => fakeQuery([fakeMongoDoc({ _id: 'a', title: 'T', author: 'A', content: 'C' })]));
+    t.mock.method(Post, 'countDocuments', async () => 1);
     const res = await fetch(`${app.url}/api/posts`);
     assert.equal(res.status, 200);
-    assert.equal((await res.json()).length, 1);
+    const body = await res.json();
+    assert.equal(body.items.length, 1);
+    assert.equal(body.total, 1);
   });
 
   test('GET /api/posts/:id returns 404 when the post does not exist', async (t) => {

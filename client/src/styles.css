@@ -84,6 +84,15 @@ a.tag:hover { border-color: #bfd0f7; }
 .tag.active { background: var(--accent); color: #fff; }
 .tag .count { opacity: 0.7; font-size: 0.8em; }
 .tag-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+.pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.3rem; margin: 1.5rem 0 0.5rem; }
+.pagination a, .pagination span {
+  min-width: 2.2rem; padding: 0.35rem 0.6rem; border-radius: 6px; text-align: center; text-decoration: none;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+}
+.pagination a:hover { border-color: var(--accent); color: var(--accent); }
+.pagination .current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.pagination .disabled { color: var(--muted); opacity: 0.5; }
+.pagination .gap { border: 0; background: none; min-width: auto; color: var(--muted); }
 .button.small { padding: 0.3rem 0.7rem; font-size: 0.9rem; margin-top: 0.5rem; }
 
 .ask .chat {

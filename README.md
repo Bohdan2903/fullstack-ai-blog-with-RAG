@@ -292,8 +292,9 @@ Base URL: `/api`. Errors are `{ "message": "..." }`.
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/posts` | Create a post (JSON, or `multipart/form-data` with an optional `picture`: PNG, JPEG, GIF, WebP or AVIF, up to 5 MB) |
-| GET | `/posts` | Get all posts |
+| POST | `/posts` | Create a post (JSON, or `multipart/form-data` with an optional `picture`: PNG, JPEG, GIF, WebP or AVIF, up to 5 MB). Optional `tags`: up to 5, an array or a comma-separated string |
+| GET | `/posts?page=&limit=&tag=` | One page of posts, newest first: `{ items, total, page, limit, pages }` (10 per page by default, at most 50); `tag` filters |
+| GET | `/posts/tags` | The most used tags with post counts |
 | GET | `/posts/:id` | Get a post by id |
 | PUT | `/posts` | Update a post (JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
 | DELETE | `/posts/:id` | Delete a post by id |

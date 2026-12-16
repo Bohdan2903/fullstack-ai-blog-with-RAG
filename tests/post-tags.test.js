@@ -101,10 +101,12 @@ describe('tags over HTTP', () => {
   test('GET /api/posts?tag= filters by the normalized tag, newest first', async (t) => {
     let query;
     const find = t.mock.method(Post, 'find', () => (query = fakeQuery([])));
+    const count = t.mock.method(Post, 'countDocuments', async () => 0);
     const res = await fetch(`${app.url}/api/posts?tag=%23RAG`);
     assert.equal(res.status, 200);
     assert.deepEqual(find.mock.calls[0].arguments[0], { tags: 'rag' });
-    assert.deepEqual(query.calls, [['sort', { _id: -1 }]]);
+    assert.deepEqual(count.mock.calls[0].arguments[0], { tags: 'rag' }, 'the total counts only tagged posts');
+    assert.deepEqual(query.calls[0], ['sort', { _id: -1 }]);
   });
 
   test('GET /api/posts with ?tag repeated returns 400', async () => {

@@ -57,9 +57,12 @@ function postBody(fields, picture, extra = {}) {
 
 export const imageUrl = (picture) => (picture ? `/${picture}` : null);
 
-export const listPosts = ({ tag } = {}) => {
+// One page: { items, total, page, limit, pages }.
+export const listPosts = ({ tag, page, limit } = {}) => {
   const params = new URLSearchParams();
   if (tag) params.set('tag', tag);
+  if (page > 1) params.set('page', String(page));
+  if (limit) params.set('limit', String(limit));
   const qs = params.toString();
   return request(`/posts${qs ? `?${qs}` : ''}`);
 };

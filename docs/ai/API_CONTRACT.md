@@ -8,7 +8,7 @@ Existing post endpoints are unchanged except `PUT /api/posts` (multipart support
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
 | POST | `/api/posts` | JSON, or `multipart/form-data` with optional `picture` file | `201` post | `400`, `413`/`415` picture, `500` |
-| GET | `/api/posts?tag=` | - | `200` `Post[]`, newest first; with `tag`, only posts that have it (normalized like below) | `400` repeated `tag`, `500` |
+| GET | `/api/posts?page=&limit=&tag=` | - | `200` `{ items: Post[], total, page, limit, pages }`, newest first. `page` from 1 (default 1), `limit` 1 to 50 (default 10); a page past the end has empty `items`. With `tag`, only posts that have it (normalized like below), and `total` counts only those | `400` invalid `page`/`limit`, repeated `tag`; `500` |
 | GET | `/api/posts/tags` | - | `200` `[{ "tag", "count" }]`, the 30 most used tags | `500` |
 | GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
 | PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `413`/`415` picture, `500` |
