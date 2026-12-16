@@ -158,7 +158,7 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
 
     const before = chunksFor(id).length;
     const shortContent = 'Short note about basil.';
-    const updated = await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), content: shortContent }, token);
+    const updated = await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { content: shortContent }, token);
     assert.equal(updated.status, 200);
     await drainIndexing();
     assert.deepEqual(
@@ -237,7 +237,7 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes('[ai-index] index failed')), 'index failure is logged');
 
     const id = new mongoose.Types.ObjectId();
-    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'New' }, token)).status, 200);
+    assert.equal((await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { title: 'New' }, token)).status, 200);
     assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() })).status, 200);
   });
 });
@@ -256,13 +256,16 @@ describe('lookup and update errors', () => {
     assert.equal((await fetch(`${app.url}/api/posts/not-an-id`)).status, 400);
   });
 
-  test('PUT without _id returns 400; PUT for an unknown id returns 404', async (t) => {
+  test('PUT for an unknown id returns 404; the old form (PUT /api/posts, _id in the body) still works for now', async (t) => {
     const noId = await postJson(app.url, '/api/posts', 'PUT', { title: 'no id' }, token);
     assert.equal(noId.status, 400);
     assert.ok((await readJson<ErrorBody>(noId)).message);
+    const id = new mongoose.Types.ObjectId();
+    mockPostMethods(t, { id });
+    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'Old page' }, token)).status, 200);
 
     mockPostMethods(t, { updateReturnsNull: true });
-    const unknown = await postJson(app.url, '/api/posts', 'PUT', { _id: String(new mongoose.Types.ObjectId()) }, token);
+    const unknown = await postJson(app.url, `/api/posts/${new mongoose.Types.ObjectId()}`, 'PUT', {}, token);
     assert.equal(unknown.status, 404);
   });
 });
@@ -271,8 +274,8 @@ describe('only title, content and tags are writable', () => {
   test('PUT drops operators, _id, picture and unknown fields; POST stores only the post fields', async (t) => {
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id });
-    const put = await postJson(app.url, '/api/posts', 'PUT', {
-      _id: String(id),
+    const put = await postJson(app.url, `/api/posts/${id}`, 'PUT', {
+      _id: String(new mongoose.Types.ObjectId()),
       title: 'Kept',
       $rename: { content: 'hidden' },
       $inc: { __v: 5 },
@@ -306,7 +309,7 @@ describe('only title, content and tags are writable', () => {
       { field: 'content', message: 'Content is required' },
       { field: 'tags', message: 'A post can have at most 5 tags' },
     ]);
-    const operator = await postJson(app.url, '/api/posts', 'PUT', { _id: String(new mongoose.Types.ObjectId()), title: { $gt: '' } }, token);
+    const operator = await postJson(app.url, `/api/posts/${String(new mongoose.Types.ObjectId())}`, 'PUT', { title: { $gt: '' } }, token);
     assert.equal(operator.status, 400);
     assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: { $ne: null }, title: 'x' }, token)).status, 400);
     assert.equal(store.created, null);
@@ -320,7 +323,7 @@ describe('permissions', () => {
     const id = String(new mongoose.Types.ObjectId());
     const results = [
       await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C' }),
-      await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'T' }),
+      await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'T' }),
       await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE' }),
       await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C' }, 'not-a-token'),
     ];
@@ -336,7 +339,7 @@ describe('permissions', () => {
     const deleteCall = t.mock.fn();
     const bob = await tokenFor(BOB);
     const id = String(new mongoose.Types.ObjectId());
-    const edit = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: pictureForm({ _id: id, title: 'Mine now' }), headers: auth(bob) });
+    const edit = await fetch(`${app.url}/api/posts/${id}`, { method: 'PUT', body: pictureForm({ title: 'Mine now' }), headers: auth(bob) });
     assert.equal(edit.status, 403);
     assert.deepEqual(await readJson(edit), { message: 'You can only change your own posts' });
     mockModel(t, Post, 'findByIdAndDelete', deleteCall);
@@ -350,14 +353,14 @@ describe('permissions', () => {
     const admin = await tokenFor(ADMIN);
     const id = String(new mongoose.Types.ObjectId());
     const store = mockPostMethods(t);
-    const edited = await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'Fixed typo' }, admin);
+    const edited = await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'Fixed typo' }, admin);
     assert.equal(edited.status, 200);
     assert.deepEqual(store.changes, { title: 'Fixed typo' }, 'author and authorId are not touched');
     assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth(admin) })).status, 200);
 
     mockPostMethods(t, { authorId: null });
-    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'x' }, token)).status, 403, 'a user cannot claim a legacy post');
-    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'x' }, admin)).status, 200);
+    assert.equal((await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'x' }, token)).status, 403, 'a user cannot claim a legacy post');
+    assert.equal((await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'x' }, admin)).status, 200);
   });
 });
 
@@ -367,8 +370,8 @@ describe('picture uploads', () => {
     const store = mockPostMethods(t, { id });
     assert.ok((await sharp(JPEG_WITH_GPS).metadata()).exif, 'the fixture has EXIF');
     // The client claims PNG and an .html name: the content (JPEG) decides.
-    const form = pictureForm({ _id: String(id), title: 'With picture' }, { type: 'image/png', fileName: 'photo.html', bytes: JPEG_WITH_GPS });
-    const res = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: form, headers: auth() });
+    const form = pictureForm({ title: 'With picture' }, { type: 'image/png', fileName: 'photo.html', bytes: JPEG_WITH_GPS });
+    const res = await fetch(`${app.url}/api/posts/${id}`, { method: 'PUT', body: form, headers: auth() });
     assert.equal(res.status, 200);
     const body = await readJson<{ picture?: string }>(res);
     const picture = store.changes.picture ?? '';
@@ -411,7 +414,7 @@ describe('picture uploads', () => {
     const old = storedPicture(t);
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id, oldPicture: old.name });
-    const res = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: pictureForm({ _id: String(id) }), headers: auth() });
+    const res = await fetch(`${app.url}/api/posts/${id}`, { method: 'PUT', body: pictureForm({}), headers: auth() });
     assert.equal(res.status, 200);
     const fresh = path.join(STATIC_DIR, store.changes.picture ?? '');
     t.after(() => existsSync(fresh) && unlinkSync(fresh));
@@ -423,7 +426,7 @@ describe('picture uploads', () => {
     const old = storedPicture(t);
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id, oldPicture: old.name });
-    const res = await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'Only the title' }, token);
+    const res = await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { title: 'Only the title' }, token);
     assert.equal(res.status, 200);
     assert.equal('picture' in store.changes, false);
     assert.ok(existsSync(old.file), 'the picture is still there');

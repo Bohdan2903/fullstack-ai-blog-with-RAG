@@ -115,7 +115,7 @@ describe('posts by unverified accounts', () => {
     assert.deepEqual(await readJson(over), { message: UNVERIFIED_POSTS_LIMIT_REACHED });
     assert.ok(Number(over.headers.get('retry-after')) > 0);
 
-    assert.equal((await postJson(app!.url, '/api/posts', 'PUT', { _id: String(id), title: 'Edited' }, token)).status, 200);
+    assert.equal((await postJson(app!.url, `/api/posts/${String(id)}`, 'PUT', { title: 'Edited' }, token)).status, 200);
     assert.equal((await postJson(app!.url, '/api/posts', 'POST', { title: 'T', content: 'C' }, await tokenFor(ALICE))).status, 201);
   });
 });

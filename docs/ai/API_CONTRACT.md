@@ -6,7 +6,7 @@ Errors common to every route:
 - Broken JSON: `400` "Invalid JSON body". JSON that is not an object (an array, a string): `400` "The request body must be a JSON object". Over 100 KB of JSON: `413` "Request body is too large".
 - A database that cannot be reached (PostgreSQL or MongoDB): `503` "The service is temporarily unavailable. Try again in a moment." with `Retry-After: 5`. Any other unexpected error: `500` "Internal server error". The details are only logged, as `[error] <METHOD> <path>: <description>` without query parameters, so no email, hash or token reaches the logs.
 - `401` from a protected route carries `WWW-Authenticate: Bearer` (no token) or `Bearer error="invalid_token"` (a token that is invalid or expired).
-Existing post endpoints are unchanged except `PUT /api/posts` (multipart support, see section 1).
+Post updates are `PUT /api/posts/:id` (JSON or multipart, see section 1).
 
 ## 0. Authentication and roles
 
@@ -93,7 +93,8 @@ Who may do what:
 | GET | `/api/posts?page=&limit=&tag=` | - | `200` `{ items: Post[], total, page, limit, pages }`, newest first. `page` from 1 (default 1), `limit` 1 to 50 (default 10); a page past the end has empty `items`. With `tag`, only posts that have it (normalized like below), and `total` counts only those | `400` invalid `page`/`limit`, repeated `tag`; `500` |
 | GET | `/api/posts/tags` | - | `200` `[{ "tag", "count" }]`, the 30 most used tags | `500` |
 | GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
-| PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `413`/`415` picture, `500` |
+| PUT | `/api/posts/:id` | JSON, or `multipart/form-data` with optional `picture` | `200` updated `Post` | `400` invalid, `404`, `413`/`415` picture, `500` |
+| PUT | `/api/posts` (deprecated) | the same with `_id` in the body; kept for one release for pages loaded before the change | as above | `400` no `_id` |
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
 | GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
 
@@ -101,7 +102,7 @@ Who may do what:
 
 Behavior added by the AI feature:
 - After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed, in the background after the response (one job at a time, in order), so a new post shows up in search and AI answers a moment later. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
-- `PUT /api/posts` with `multipart/form-data`: the fields are the post fields and `_id`; `picture` is optional. Without a file, `picture` is unchanged.
+- `PUT /api/posts/:id` with `multipart/form-data`: the fields are the post fields; `picture` is optional. Without a file, `picture` is unchanged.
 
 Hardening:
 - `tags`: a JSON array of strings, or a comma-separated string (multipart). Each tag is trimmed, lower-cased, loses a leading `#`, and spaces become dashes; empties and duplicates are dropped. At most 5 tags of letters, digits and dashes, up to 30 characters each, otherwise `400`. Sent: replaces the tags (`[]` or `""` clears them). Not sent: unchanged.
@@ -361,6 +362,6 @@ Indexes
 | `/` | posts list, create button |
 | `/posts/new` | create form with picture upload |
 | `/posts/:id` | post page, Summarize and Suggest tags |
-| `/posts/:id/edit` | edit form with picture upload (multipart `PUT /api/posts`) |
+| `/posts/:id/edit` | edit form with picture upload (multipart `PUT /api/posts/:id`) |
 | `/ask` | "Ask the blog": a new chat (`useChat` to `/api/ai/chat`), sidebar with saved chats |
 | `/ask/:threadId` | a saved chat, loaded from `GET /api/ai/threads/:id`; a new chat switches to this URL after its first answer |

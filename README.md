@@ -383,7 +383,7 @@ Reading posts and semantic search are public. Writing posts and every route that
 | GET | `/posts?page=&limit=&tag=` | One page of posts, newest first: `{ items, total, page, limit, pages }` (10 per page by default, at most 50); `tag` filters |
 | GET | `/posts/tags` | The most used tags with post counts |
 | GET | `/posts/:id` | Get a post by id |
-| PUT | `/posts` | Update a post (owner or admin; JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
+| PUT | `/posts/:id` | Update a post (owner or admin; JSON or `multipart/form-data`; without a file the picture is kept) |
 | DELETE | `/posts/:id` | Delete a post (owner or admin) |
 
 Uploaded images are served at `http://localhost:5050/<filename>`, from the local disk or, with `FILE_STORAGE=s3`, streamed from the private bucket (only `GET`/`HEAD` of a stored name reaches S3; cached for a year, since names never change).
@@ -414,8 +414,8 @@ curl -X POST http://localhost:5050/api/posts -H "Authorization: Bearer $TOKEN" \
   -F title="Hello" -F content="First post" -F picture=@./image.jpg
 
 # update a post, keeping its picture (no file sent)
-curl -X PUT http://localhost:5050/api/posts -H "Authorization: Bearer $TOKEN" \
-  -F _id="<post id>" -F title="Hello again"
+curl -X PUT "http://localhost:5050/api/posts/<post id>" -H "Authorization: Bearer $TOKEN" \
+  -F title="Hello again"
 
 # ask the blog
 curl -X POST http://localhost:5050/api/ai/ask -H "Authorization: Bearer $TOKEN" \

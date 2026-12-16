@@ -100,7 +100,7 @@ class PostService {
   // with one, the new file replaces the old, which is then deleted. The permission check comes
   // before the upload is stored, so a refused request leaves no file behind. The author stays the
   // same when an admin edits someone else's post.
-  async update(id: string, input: Omit<UpdatePostInput, '_id'>, picture: Picture, user: AuthUser) {
+  async update(id: string, input: UpdatePostInput, picture: Picture, user: AuthUser) {
     const existing = await Post.findById(id);
     if (!existing) return null;
     if (!canEdit(user, existing)) throw new HttpError(403, NOT_YOURS);
