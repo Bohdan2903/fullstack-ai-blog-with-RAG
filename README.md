@@ -294,10 +294,11 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `BCRYPT_COST` | no | `12` | bcrypt work factor (4 to 15) |
 | `REFRESH_TOKEN_DAYS` | no | `30` | Refresh token lifetime |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Register and login per client IP per minute (refresh: six times that, since the client refreshes on every page load); `0` turns it off |
+| `LOGIN_ATTEMPTS_PER_ACCOUNT` | no | `10` | Login attempts per email per 15 minutes from any IPs (the same answer whether the account exists); `0` turns it off |
 | `APP_URL` | in production, for mail and Google | `http://localhost:5173` | The site's public origin: links in mails and the Google redirect URI. Terraform sets it in production |
 | `SMTP_USER`, `SMTP_PASS` | no | - | Outgoing mail (Gmail: the address and an app password). Without them a dev server prints mails to the console and a production server has mail off |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | no | `smtp.gmail.com`, `465`, `SMTP_USER` | Another SMTP server, or a sender name |
-| `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app (per process); over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
+| `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app; over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | - | Google sign-in (OAuth client, redirect URI `<APP_URL>/api/auth/google/callback`). Without them the button is hidden |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
 | `FILE_STORAGE` | no | local disk | `s3` stores pictures in `S3_BUCKET` (region `S3_REGION`) with the default AWS credentials (the EC2 instance role). Terraform sets all three in production. Do not set it locally |

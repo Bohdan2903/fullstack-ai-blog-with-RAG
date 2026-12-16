@@ -206,3 +206,29 @@ describe('refresh token reuse', () => {
     assert.deepEqual(await db.db.select().from(refreshTokens), [], 'no token of either login is left');
   });
 });
+
+describe('login attempts per account', () => {
+  test('counted per email from any IP; the same 429 for an unknown email; other emails unaffected', async () => {
+    restoreEnv();
+    restoreEnv = baseEnv({ AUTH_RATE_LIMIT_PER_MINUTE: 0, LOGIN_ATTEMPTS_PER_ACCOUNT: 2 });
+    await register(ANN);
+    const wrong = { email: ANN.email, password: 'wrong password' };
+    assert.equal((await login(wrong)).status, 401);
+    assert.equal((await login(wrong)).status, 401);
+    const locked = await login(ANN);
+    assert.equal(locked.status, 429, 'even the right password waits');
+    assert.ok(Number(locked.headers.get('retry-after')) > 0);
+    const lockedBody = await readJson<ErrorBody>(locked);
+    assert.match(lockedBody.message, /Too many login attempts for this account/);
+
+    const ghost = { email: 'nobody@example.com', password: 'whatever pass' };
+    await login(ghost);
+    await login(ghost);
+    const ghostLocked = await login(ghost);
+    assert.equal(ghostLocked.status, 429);
+    assert.deepEqual(await readJson(ghostLocked), lockedBody, 'no hint about which emails exist');
+
+    await register({ email: 'bob@example.com', password: 'bob password', name: 'Bob' });
+    assert.equal((await login({ email: 'bob@example.com', password: 'bob password' })).status, 200);
+  });
+});

@@ -7,6 +7,7 @@ import { closeDb, initDb } from './modules/auth/db/index.ts';
 import { jwtSecret } from './modules/auth/auth.config.ts';
 import { describeError } from './shared/http/errorLog.ts';
 import { drainIndexing, pendingIndexing } from './modules/posts/indexQueue.ts';
+import { MongoCounterStore, setCounterStore } from './shared/http/counterStore.ts';
 
 const DB_URL = process.env.DB_URL;
 const port = process.env.PORT || 5050;
@@ -60,6 +61,10 @@ async function startApp() {
   jwtSecret(); // fails fast in production without JWT_SECRET
   await mongoose.connect(DB_URL);
   console.log('You successfully connected to MongoDB!');
+  // Rate limits, login attempts and the mail cap survive restarts and deploys.
+  const counters = new MongoCounterStore();
+  await counters.ensureIndexes();
+  setCounterStore(counters);
   // Users (PostgreSQL); migrations run here, before the server takes requests.
   await initDb();
 

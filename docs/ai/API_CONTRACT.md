@@ -21,12 +21,12 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 | GET | `/api/auth/me` | - (`Authorization: Bearer`) | `200` `User` | `401` |
 
 - `User` = `{ "id", "email", "name", "role", "emailVerified" }`. `AuthResult` = `{ "accessToken", "user": User }`.
-- **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`. Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
+- **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`, `ev` (email verified). Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
 - **Refresh token**: 32 random bytes in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 30 days). Only its SHA-256 hash is stored. Each refresh deletes the old token and issues a new one; logout deletes it. A client must not run two refreshes at once (one shared in-flight promise).
 - **Validation** (zod, every endpoint with a body): `400 { "message": "Invalid request body", "errors": [{ "field", "message" }] }`. Register: `email` a valid address (stored lower-cased), `password` 8 to 72 characters, `name` 1 to 50 characters after trimming. Login: `email` and `password` non-empty.
 - Registration always creates role `user`; a `role` in the body is ignored. The first admin is set with `npm run auth:make-admin -- <email>`.
 - Login answers the same `401` for an unknown email and a wrong password.
-- `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load.
+- `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load. `login` is also limited per email (`LOGIN_ATTEMPTS_PER_ACCOUNT` per 15 minutes, default 10, from any IPs): over it `429` "Too many login attempts for this account. Try again in N minutes." with `Retry-After`, the same whether or not the account exists. All rate limits and the mail cap are counted in MongoDB (`rate_limits`, TTL index), so they survive restarts and deploys; if MongoDB fails, requests are let through and the error is logged.
 - Missing or invalid access token on a protected route: `401 { "message": "Authentication required" }`. Logged in but not allowed: `403 { "message": "..." }`.
 
 ### 0.1 Email verification, password reset, Google sign-in
@@ -115,7 +115,7 @@ Hardening:
 
 Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "message": "AI features are not configured" }` when the selected provider has no key (`ANTHROPIC_API_KEY` for `LLM_PROVIDER=anthropic`, `GEMINI_API_KEY` for `gemini`). `GET /search` and the saved-chat routes (2.6) work without a key.
 
-Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. In-memory, per process.
+Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. Counted in MongoDB, so a deploy does not reset it.
 
 Spending guards on the same four routes, checked in this order before any model call (search and saved chats are never guarded):
 0. Login: `401` "Authentication required" without a valid access token.
