@@ -246,6 +246,7 @@ flowchart LR
 - **Secrets** (`DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL`, `JWT_SECRET`) are SecureString parameters. Terraform creates placeholders only, so the values never reach the state.
 - **HTTPS**: the domain (`domain` in `infra/variables.tf`, a free DuckDNS subdomain) points at the Elastic IP, and Caddy gets and renews a Let's Encrypt certificate itself.
 - **Cost guard**: a monthly AWS Budget with e-mail alerts; t4g.micro with `standard` CPU credits, so a CPU spike is throttled, not billed.
+- **E-mail alerts** (`infra/alarms.tf`): CloudWatch alarms to an SNS topic. The instance's status checks (AWS-side failure: automatic recovery; OS not answering: reboot), CPU above 80% for 15 minutes, 5+ API errors in 5 minutes and 3+ API starts in 15 minutes (a crash loop), the last two counted from the container logs. The address is kept out of the repository: `aws ssm put-parameter --type String --name /posts-ai/alerts/email --value '<address>'`, then `terraform apply`, then confirm the subscription mail from AWS.
 
 First-time setup:
 
