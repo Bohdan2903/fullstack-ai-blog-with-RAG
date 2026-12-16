@@ -5,9 +5,9 @@
 resource "aws_ssm_parameter" "deploy" {
   for_each = {
     instance_id  = aws_instance.app.id
-    public_url   = "http://${aws_eip.app.public_ip}"
+    public_url   = local.public_url
     registry     = local.registry
-    site_address = var.site_address
+    site_address = local.site_address
     log_group    = aws_cloudwatch_log_group.app.name
   }
 

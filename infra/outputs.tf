@@ -1,10 +1,10 @@
 output "public_url" {
   description = "The demo."
-  value       = "http://${aws_eip.app.public_ip}"
+  value       = local.public_url
 }
 
 output "public_ip" {
-  description = "Add it to MongoDB Atlas > Network Access."
+  description = "Add it to MongoDB Atlas > Network Access; the domain's A record points here."
   value       = aws_eip.app.public_ip
 }
 

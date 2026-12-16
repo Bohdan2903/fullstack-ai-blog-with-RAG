@@ -1,6 +1,9 @@
 # Posts REST API with AI features
 
 [![CI](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml)
+[![Deploy](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/deploy.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/deploy.yml)
+
+**Live demo: https://bohdan29-blog.duckdns.org** (AWS EC2, deployed by GitHub Actions)
 
 A blog-posts REST API built with **Node.js**, **Express 5** and **MongoDB Atlas (Mongoose)**, extended into a small AI engineering project:
 
@@ -203,6 +206,7 @@ flowchart LR
 - **No AWS keys in GitHub**: the deploy workflow gets short-lived credentials through OIDC. The IAM role trusts only this repository's `master` branch and may only push to the two ECR repositories and run a command on this one instance.
 - **Rollout**: after CI passes on `master`, `deploy.yml` builds arm64 images on a native arm runner, tags them with the commit SHA, pushes them to ECR, then runs `deploy/deploy.sh` on the instance through SSM. The script writes `api.env` from Parameter Store, pulls the images, starts them with `docker compose up --wait` and the workflow checks `/api/health` on the public URL.
 - **Secrets** (`DB_URL`, `GEMINI_API_KEY`) are SecureString parameters. Terraform creates placeholders only, so the values never reach the state.
+- **HTTPS**: the domain (`domain` in `infra/variables.tf`, a free DuckDNS subdomain) points at the Elastic IP, and Caddy gets and renews a Let's Encrypt certificate itself.
 - **Cost guard**: a monthly AWS Budget with e-mail alerts; t4g.micro with `standard` CPU credits, so a CPU spike is throttled, not billed.
 
 First-time setup:

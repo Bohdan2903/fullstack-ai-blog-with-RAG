@@ -38,4 +38,8 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   registry   = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
   ssm_prefix = "/${var.project}"
+
+  # With a domain Caddy serves HTTPS on it (and redirects HTTP); without one, HTTP on the IP.
+  site_address = var.domain != "" ? var.domain : ":80"
+  public_url   = var.domain != "" ? "https://${var.domain}" : "http://${aws_eip.app.public_ip}"
 }

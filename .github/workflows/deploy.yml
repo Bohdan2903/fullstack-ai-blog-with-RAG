@@ -137,7 +137,8 @@ jobs:
         run: |
           set -euo pipefail
           url=$(aws ssm get-parameter --name /posts-ai/deploy/public_url --query Parameter.Value --output text)
-          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "$url/api/health"
+          # The first deploy on a domain waits for Caddy to get its Let's Encrypt certificate.
+          curl -fsS --retry 30 --retry-delay 5 --retry-all-errors "$url/api/health"
           echo
           page=$(curl -fsS "$url/")
           grep -q '<div id="root">' <<<"$page"

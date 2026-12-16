@@ -38,10 +38,10 @@ variable "compose_version" {
   default     = "v5.8.1"
 }
 
-variable "site_address" {
-  description = "Caddy site address. \":80\" serves HTTP on the IP; a domain name turns on automatic HTTPS."
+variable "domain" {
+  description = "Public host name pointing at the Elastic IP. Caddy gets a Let's Encrypt certificate for it. Empty: plain HTTP on the IP."
   type        = string
-  default     = ":80"
+  default     = "bohdan29-blog.duckdns.org"
 }
 
 variable "app_settings" {
