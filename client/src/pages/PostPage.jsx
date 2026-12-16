@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { deletePost, getPost, imageUrl, suggestTags, summarizePost, updatePost } from '../api.js';
 import { ErrorBox, Loading } from '../components/Status.jsx';
 import TagList from '../components/TagList.jsx';
-import { MAX_TAGS } from '../tags.js';
+import { MAX_TAGS, normalizeTag, tagProblem } from '../tags.js';
 
 // One AI action (summary or tags) with its own loading / result / error state.
 function useAiAction(action, id) {
@@ -43,8 +43,11 @@ export default function PostPage() {
   }, [id]);
 
   // Adds the suggested tags to the post's own (no model call: the suggestion is already here).
+  // Suggestions the API would reject ("Node.js", "c++") are skipped, so one bad tag does not
+  // fail the save.
   async function saveSuggestedTags() {
-    const merged = [...new Set([...(post.tags ?? []), ...tags.result.tags.map((t) => t.toLowerCase())])].slice(0, MAX_TAGS);
+    const suggested = tags.result.tags.map(normalizeTag).filter((t) => t && !tagProblem([t]));
+    const merged = [...new Set([...(post.tags ?? []), ...suggested])].slice(0, MAX_TAGS);
     setSavingTags(true);
     setSaveTagsError(null);
     try {
