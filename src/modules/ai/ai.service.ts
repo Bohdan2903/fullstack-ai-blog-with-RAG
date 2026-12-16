@@ -6,16 +6,18 @@ import { createRetriever } from './rag/retriever.ts';
 import { getConfig } from './config.ts';
 import { classifyAiError } from './errors.ts';
 import { noteProviderStatus } from './usageGuard.ts';
+import HttpError from '../../shared/http/HttpError.ts';
+import { describeError } from '../../shared/http/errorLog.ts';
 import type { PostView, Source, Turn } from './types.ts';
 
-// Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502.
-export class UpstreamError extends Error {
-  status: number;
-
+// Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502. An
+// HttpError, so the shared errorHandler answers it: the message is safe to show, the raw provider
+// text stays in `cause` and only reaches the logs (a 502 there is logged as [error]).
+export class UpstreamError extends HttpError {
   constructor(message: string, cause: unknown, status = 502) {
-    super(message, { cause });
+    super(status, message);
     this.name = 'UpstreamError';
-    this.status = status;
+    this.cause = cause;
   }
 }
 
@@ -23,6 +25,9 @@ const upstream = (err: unknown): UpstreamError => {
   if (err instanceof UpstreamError) return err;
   const { status, message } = classifyAiError(err);
   noteProviderStatus(status);
+  // A rate limit or an overloaded model is expected on the free tier: a plain [ai] line, which the
+  // error alarm does not count. Anything else (502) is logged by errorHandler as [error].
+  if (status !== 502) console.warn(`[ai] provider ${status}: ${describeError(err)}`);
   return new UpstreamError(message, err, status);
 };
 
@@ -147,14 +152,15 @@ class AiService {
     }
   }
 
-  async search(query: string, { limit, author }: { limit?: number; author?: string } = {}) {
+  async search(query: string, { limit, authorId }: { limit?: number; authorId?: string } = {}) {
     const deps = getAiDeps();
     const retriever = createRetriever({ vectorStore: deps.vectorStore, embeddings: deps.embeddings });
-    const hits = await retriever.search(query, { k: limit ?? getConfig().topK, author });
-    return hits.map(({ postId, title, author: a, score, snippet }) => ({
+    const hits = await retriever.search(query, { k: limit ?? getConfig().topK, authorId });
+    return hits.map(({ postId, title, author, authorId: id, score, snippet }) => ({
       postId,
       title,
-      author: a,
+      author,
+      authorId: id,
       score,
       snippet,
     }));

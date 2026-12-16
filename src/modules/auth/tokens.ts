@@ -8,11 +8,13 @@ export interface AuthUser {
   id: string;
   role: Role;
   name: string;
+  // Email confirmed (or signed up with Google) when the token was issued; see access.ts.
+  verified: boolean;
 }
 
 // Access token: a short-lived JWT, HS256 only.
 export async function signAccessToken(user: AuthUser): Promise<string> {
-  return new SignJWT({ role: user.role, name: user.name })
+  return new SignJWT({ role: user.role, name: user.name, ev: user.verified })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(user.id)
     .setIssuedAt()
@@ -28,7 +30,8 @@ export async function verifyAccessToken(token: string): Promise<AuthUser | null>
     const role = payload.role;
     if (typeof payload.sub !== 'string' || typeof payload.name !== 'string') return null;
     if (typeof role !== 'string' || !(ROLES as readonly string[]).includes(role)) return null;
-    return { id: payload.sub, role: role as Role, name: payload.name };
+    // Tokens from before the claim existed count as unverified until their next refresh.
+    return { id: payload.sub, role: role as Role, name: payload.name, verified: payload.ev === true };
   } catch {
     return null;
   }

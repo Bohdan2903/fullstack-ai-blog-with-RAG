@@ -12,7 +12,7 @@ async function main() {
     const posts = await Post.find().lean();
     const indexer = getAiDeps().indexer;
     const result = await indexer.reindexAll(
-      posts.map((p) => ({ _id: String(p._id), title: p.title, author: p.author, content: p.content })),
+      posts.map((p) => ({ _id: String(p._id), title: p.title, author: p.author, authorId: p.authorId, content: p.content })),
     );
     console.log(`Re-indexed ${result.posts} posts into ${result.chunks} chunks.`);
   } finally {

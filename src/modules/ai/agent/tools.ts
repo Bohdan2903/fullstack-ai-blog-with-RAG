@@ -8,6 +8,11 @@ export const MAX_TOOL_CHARS_PER_POST = 2000;
 const truncate = (text = ''): string =>
   text.length > MAX_TOOL_CHARS_PER_POST ? `${text.slice(0, MAX_TOOL_CHARS_PER_POST)}…` : text;
 
+// "Title by Name", plus the author's user id when the post has one: names are not unique, the id
+// tells two authors with the same name apart and is what posts_by_author takes.
+const byline = (p: { title: string; author: string; authorId?: string | null }): string =>
+  `${p.title} by ${p.author}${p.authorId ? ` (author id ${p.authorId})` : ''}`;
+
 const toSource = (p: { postId?: string; _id?: string; title: string; author: string }): Source => ({
   postId: String(p.postId ?? p._id),
   title: p.title,
@@ -35,7 +40,7 @@ export function createTools({ posts, retriever }: { posts: PostsRepo; retriever:
       const hits = await retriever.search(query, { k: limit ?? getConfig().topK });
       if (hits.length === 0) return ['No matching posts.', { sources: [] }];
       const content = hits
-        .map((h) => `Post ${h.postId} | ${h.title} by ${h.author}\n${truncate(h.text)}`)
+        .map((h) => `Post ${h.postId} | ${byline(h)}\n${truncate(h.text)}`)
         .join('\n\n');
       return [content, { sources: hits.map(toSource) }];
     },
@@ -49,20 +54,24 @@ export function createTools({ posts, retriever }: { posts: PostsRepo; retriever:
     func: async ({ postId }): Promise<ToolResult> => {
       const post = await posts.getById(postId);
       if (!post) return ['Post not found.', { sources: [] }];
-      const content = `Post ${post._id} | ${post.title} by ${post.author}\n${truncate(post.content)}`;
+      const content = `Post ${post._id} | ${byline(post)}\n${truncate(post.content)}`;
       return [content, { sources: [toSource(post)] }];
     },
   });
 
   const postsByAuthor = new DynamicStructuredTool({
     name: 'posts_by_author',
-    description: 'List the posts written by an author (title and id).',
-    schema: z.object({ author: z.string().min(1).max(200) }),
+    description:
+      'List the posts written by an author (title and id). Prefer authorId (the "author id" shown by the other tools): ' +
+      'it names exactly one user. A name matches every author who uses it.',
+    schema: z
+      .object({ authorId: z.string().min(1).max(64).optional(), author: z.string().min(1).max(200).optional() })
+      .refine((a) => a.authorId || a.author, { message: 'Give authorId or author' }),
     responseFormat: 'content_and_artifact',
-    func: async ({ author }): Promise<ToolResult> => {
-      const list = await posts.listByAuthor(author, 10);
-      if (list.length === 0) return [`No posts by ${author}.`, { sources: [] }];
-      const content = list.map((p) => `Post ${p._id} | ${p.title} by ${p.author}`).join('\n');
+    func: async ({ authorId, author }): Promise<ToolResult> => {
+      const list = authorId ? await posts.listByAuthorId(authorId, 10) : await posts.listByAuthor(author ?? '', 10);
+      if (list.length === 0) return [`No posts by ${authorId ? `author id ${authorId}` : author}.`, { sources: [] }];
+      const content = list.map((p) => `Post ${p._id} | ${byline(p)}`).join('\n');
       return [content, { sources: list.map(toSource) }];
     },
   });
@@ -75,7 +84,7 @@ export function createTools({ posts, retriever }: { posts: PostsRepo; retriever:
     func: async ({ limit }): Promise<ToolResult> => {
       const list = await posts.latest(limit ?? 10);
       if (list.length === 0) return ['The blog has no posts yet.', { sources: [] }];
-      const content = list.map((p) => `Post ${p._id} | ${p.title} by ${p.author}`).join('\n');
+      const content = list.map((p) => `Post ${p._id} | ${byline(p)}`).join('\n');
       return [content, { sources: list.map(toSource) }];
     },
   });

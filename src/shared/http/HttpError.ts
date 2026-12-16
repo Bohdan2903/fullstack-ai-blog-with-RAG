@@ -9,11 +9,14 @@ export interface FieldError {
 export default class HttpError extends Error {
   status: number;
   errors?: FieldError[];
+  // Response headers that belong to the error, e.g. Retry-After on a 429.
+  headers?: Record<string, string>;
 
-  constructor(status: number, message: string, errors?: FieldError[]) {
+  constructor(status: number, message: string, errors?: FieldError[], headers?: Record<string, string>) {
     super(message);
     this.name = 'HttpError';
     this.status = status;
     this.errors = errors;
+    this.headers = headers;
   }
 }

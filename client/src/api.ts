@@ -140,7 +140,7 @@ export const createPost = (fields: Partial<PostFields>, picture: File | null): P
   request<Post>('/posts', { method: 'POST', ...postBody(fields, picture) });
 
 export const updatePost = (id: string, fields: Partial<PostFields>, picture: File | null = null): Promise<Post> =>
-  request<Post>('/posts', { method: 'PUT', ...postBody(fields, picture, { _id: id }) });
+  request<Post>(`/posts/${id}`, { method: 'PUT', ...postBody(fields, picture) });
 
 export const summarizePost = (id: string): Promise<SummaryResponse> =>
   request<SummaryResponse>(`/ai/posts/${id}/summary`, { method: 'POST' });

@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import HttpError from '../../shared/http/HttpError.ts';
+import { countHit, resetCounters } from '../../shared/http/counterStore.ts';
 import { getMailer, type Mailer } from '../../shared/mail/mailer.ts';
 import { appUrl } from './auth.config.ts';
 import { getDb } from './db/index.ts';
@@ -29,29 +30,23 @@ export const mailEnabled = (): boolean => mailSetup() !== null;
 
 // Anyone can sign up with any address, so the site can be made to mail strangers. Mails carry no
 // user-written text (no name), and the whole app sends at most MAIL_DAILY_LIMIT a UTC day (default
-// 100, counted per process), well under Gmail's own daily cap. Over it, mails are skipped.
-let mailDay = '';
-let mailsToday = 0;
-function withinDailyMailCap(): boolean {
+// 100, counted in the shared counter store, so a deploy does not reset it), well under Gmail's own
+// daily cap. Over it, mails are skipped.
+const DAY_MS = 24 * 3600 * 1000;
+async function withinDailyMailCap(): Promise<boolean> {
   const limit = Number.parseInt(process.env.MAIL_DAILY_LIMIT ?? '', 10);
   const cap = Number.isNaN(limit) ? 100 : Math.max(0, limit);
-  const day = new Date().toISOString().slice(0, 10);
-  if (day !== mailDay) {
-    mailDay = day;
-    mailsToday = 0;
-  }
-  if (mailsToday >= cap) {
+  const { count } = await countHit('mail:day', DAY_MS);
+  if (count > cap) {
     console.warn('[mail] daily mail limit reached; mail skipped');
     return false;
   }
-  mailsToday += 1;
   return true;
 }
 
 // Tests start every case with a fresh count.
 export function resetMailCap() {
-  mailDay = '';
-  mailsToday = 0;
+  resetCounters();
 }
 
 // Replaces the user's earlier link of this kind with a new one. Null when one was issued less than a
@@ -104,7 +99,7 @@ class AccountMailService {
     if (!setup) throw new HttpError(503, MAIL_OFF);
     const token = await issueToken(user.id, 'verify');
     if (!token) return false;
-    if (!withinDailyMailCap()) return true;
+    if (!(await withinDailyMailCap())) return true;
     await setup.mailer.send({
       to: user.email,
       subject: 'Confirm your email',
@@ -147,7 +142,7 @@ class AccountMailService {
     const [user] = await getDb().select().from(users).where(eq(users.email, email)).limit(1);
     if (!user) return;
     const token = await issueToken(user.id, 'reset');
-    if (!token || !withinDailyMailCap()) return;
+    if (!token || !(await withinDailyMailCap())) return;
     await setup.mailer.send({
       to: user.email,
       subject: 'Reset your password',

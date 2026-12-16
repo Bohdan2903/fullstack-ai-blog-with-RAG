@@ -11,14 +11,15 @@
     "dev": "node --watch --env-file=.env src/index.ts",
     "start": "node src/index.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test",
+    "test": "node --test 'tests/**/*.test.ts'",
     "ai:create-index": "node --env-file-if-exists=.env scripts/create-index.ts",
     "ai:reindex": "node --env-file-if-exists=.env scripts/reindex.ts",
     "ai:eval": "node --env-file-if-exists=.env scripts/eval-rag.ts",
     "client": "npm --prefix client run dev",
     "db:generate": "drizzle-kit generate",
     "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts",
-    "env:push": "node scripts/env-push.ts"
+    "env:push": "node scripts/env-push.ts",
+    "posts:backfill-dates": "node --env-file-if-exists=.env scripts/backfill-post-dates.ts"
   },
   "keywords": [],
   "author": "",
@@ -46,6 +47,7 @@
     "mongoose": "^9.13.4",
     "nodemailer": "^10.6.7",
     "postgres": "^4.3.0",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

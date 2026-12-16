@@ -5,6 +5,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemorySaver } from '@langchain/langgraph';
 import { classifyAiError } from '../src/modules/ai/errors.ts';
+import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
 import type { AiDeps } from '../src/modules/ai/container.ts';
 import {
   scriptedChat,
@@ -24,7 +25,7 @@ const token = await tokenFor();
 
 const POSTS = [
   { _id: '65a000000000000000000001', author: 'Ann', title: 'Cats', content: 'Cats sleep most of the day.' },
-  { _id: '65a000000000000000000002', author: 'Bob', title: 'Dogs', content: 'Dogs need daily walks.' },
+  { _id: '65a000000000000000000002', author: 'Bob', authorId: 'user-bob', title: 'Dogs', content: 'Dogs need daily walks.' },
   { _id: '65a000000000000000000003', author: 'Ann', title: 'Rust', content: 'Rust gives memory safety.' },
 ];
 const UNKNOWN_ID = '65b000000000000000000000';
@@ -133,9 +134,12 @@ describe('GET /api/ai/search', () => {
     assert.equal(typeof body.hits[0]?.score, 'number');
     assert.equal(typeof body.hits[0]?.snippet, 'string');
 
-    const filtered = await readJson<{ hits: { author: string }[] }>(await fetch(`${app.url}/api/ai/search?q=dogs%20cats%20rust&author=Bob`));
+    const filtered = await readJson<{ hits: { author: string; authorId: string }[] }>(
+      await fetch(`${app.url}/api/ai/search?q=dogs%20cats%20rust&authorId=user-bob`),
+    );
     assert.ok(filtered.hits.length >= 1);
-    assert.ok(filtered.hits.every((h) => h.author === 'Bob'));
+    assert.ok(filtered.hits.every((h) => h.authorId === 'user-bob' && h.author === 'Bob'));
+    assert.equal((await fetch(`${app.url}/api/ai/search?q=dogs&authorId=${encodeURIComponent('{"$ne":1}')}`)).status, 400);
   });
 
   test('a missing q or a bad limit returns 400', async () => {
@@ -188,7 +192,12 @@ describe('provider failures', () => {
   });
 
   test('over HTTP a provider 429 is 429 with a retry hint, 503 stays 503, anything else is a generic 502', async (t) => {
-    t.mock.method(console, 'error', (..._args: unknown[]) => {});
+    // Only the unexplained 502 is an [error] line (the CloudWatch alarm counts those); the expected
+    // 429 and 503 get an [ai] warning. The logs carry the provider text, the response never does.
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    t.mock.method(console, 'error', (...args: unknown[]) => errors.push(args.join(' ')));
+    t.mock.method(console, 'warn', (...args: unknown[]) => warnings.push(args.join(' ')));
     const withStatus = (message: string, status: number) => Object.assign(new Error(message), { status });
     const cases: [Error, number][] = [
       [withStatus('quota exceeded for metric ...', 429), 429],
@@ -208,5 +217,27 @@ describe('provider failures', () => {
       await app.close();
       app = undefined;
     }
+    assert.equal(errors.filter((l) => l.startsWith('[error]')).length, 1);
+    assert.match(errors.join('\n'), /\[error\] POST \/api\/ai\/ask: upstream secret detail/);
+    assert.equal(warnings.filter((l) => /^\[ai\] provider (429|503)/.test(l)).length, 2);
+  });
+
+  test('a failing store behind an AI route goes through the shared error handler', async (t) => {
+    t.mock.method(console, 'error', (..._args: unknown[]) => {});
+    const threads = new MemoryThreadsRepo();
+    app = await startApp({ ...(await memoryWorld([])), threads, checkpointer: new MemorySaver() });
+    const list = () => fetch(`${app!.url}/api/ai/threads`, { headers: { Authorization: `Bearer ${token}` } });
+    t.mock.method(threads, 'list', async () => {
+      throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    });
+    const down = await list();
+    assert.equal(down.status, 503, 'an unreachable database is 503, as on the other routes');
+    assert.equal(down.headers.get('retry-after'), '5');
+    t.mock.method(threads, 'list', async () => {
+      throw new Error('bug with internal detail');
+    });
+    const broken = await list();
+    assert.equal(broken.status, 500);
+    assert.deepEqual(await readJson(broken), { message: 'Internal server error' });
   });
 });

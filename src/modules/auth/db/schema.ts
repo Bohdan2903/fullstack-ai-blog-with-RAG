@@ -28,8 +28,10 @@ export const users = pgTable(
   ],
 );
 
-// One row per issued refresh token. Only a SHA-256 hash of the token is stored; rotating a token
-// deletes its row and inserts a new one. Deleting a user deletes their tokens.
+// One row per issued refresh token. Only a SHA-256 hash of the token is stored. Rotating a token
+// marks its row used and inserts a new one in the same family (one family per login). A used
+// token presented again means it was copied: the whole family is revoked (auth.service.ts).
+// Deleting a user deletes their tokens.
 export const refreshTokens = pgTable(
   'refresh_tokens',
   {
@@ -38,10 +40,16 @@ export const refreshTokens = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull(),
+    familyId: uuid('family_id').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('refresh_tokens_hash_unique').on(t.tokenHash), index('refresh_tokens_user_idx').on(t.userId)],
+  (t) => [
+    uniqueIndex('refresh_tokens_hash_unique').on(t.tokenHash),
+    index('refresh_tokens_user_idx').on(t.userId),
+    index('refresh_tokens_family_idx').on(t.familyId),
+  ],
 );
 
 // Single-use links sent by mail: verify the email (24 hours) or reset the password (1 hour). Only

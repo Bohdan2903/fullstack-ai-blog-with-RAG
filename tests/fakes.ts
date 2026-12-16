@@ -24,6 +24,7 @@ import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
 import { setDb } from '../src/modules/auth/db/index.ts';
 import { emailTokens, oauthAccounts, refreshTokens, users } from '../src/modules/auth/db/schema.ts';
 import { MemoryMailer, setMailer } from '../src/shared/mail/mailer.ts';
+import { drainIndexing } from '../src/modules/posts/indexQueue.ts';
 import { resetMailCap } from '../src/modules/auth/accountMail.service.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
@@ -98,9 +99,11 @@ export function baseEnv(overrides: EnvValues = {}): () => void {
 // ---- Users and tokens ----
 
 // Users for tests that need a caller but no database: tokens are verified without a database read.
-export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', role: 'user', name: 'Alice' };
-export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob' };
-export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root' };
+export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', role: 'user', name: 'Alice', verified: true };
+export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob', verified: true };
+// Signed up, email not confirmed yet (auth/access.ts limits).
+export const NEWBIE: AuthUser = { id: '44444444-4444-4444-8444-444444444444', role: 'user', name: 'Newbie', verified: false };
+export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root', verified: true };
 
 // A valid access token for the user, signed with the JWT_SECRET that baseEnv sets. It works
 // outside a test too (e.g. at the top of a file), so the key is set just for the signing.
@@ -352,6 +355,7 @@ export function jsonLanguageModel(reply: unknown): MockLanguageModelV4 {
 export interface PostFixture {
   _id: string;
   author: string;
+  authorId?: string;
   title: string;
   content: string;
   picture?: string | null;
@@ -391,6 +395,8 @@ export async function startApp(deps: Partial<AiDeps> = {}): Promise<TestApp> {
     url: `http://127.0.0.1:${address.port}`,
     mailer,
     async close() {
+      // Index jobs run in the background (indexQueue.ts): let them finish with this app's deps.
+      await drainIndexing();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       resetAiDeps();

@@ -1,6 +1,8 @@
 // npm run ai:create-index
-// Creates the Atlas Vector Search index on post_chunks and the regular postId index, then polls
-// until the vector index is queryable. Never run at server start. Writes to the remote cluster.
+// Creates the Atlas Vector Search index on post_chunks and the regular postId index, or updates the
+// vector index when its definition differs (e.g. the authorId filter field), then polls until it is
+// queryable. Never run at server start. Writes to the remote cluster. After adding authorId, run
+// npm run ai:reindex too: chunks indexed before carry no authorId.
 import mongoose from 'mongoose';
 import { getConfig, CHUNK_COLLECTION } from '../src/modules/ai/config.ts';
 
@@ -21,22 +23,28 @@ async function main() {
     await coll.createIndex({ postId: 1 });
     console.log(`Regular index on ${CHUNK_COLLECTION}.postId: ok`);
 
-    const found = await coll.listSearchIndexes(cfg.vectorIndex).toArray();
-    if (found.length > 0) {
-      console.log(`Vector index "${cfg.vectorIndex}" already exists.`);
-    } else {
-      await coll.createSearchIndex({
-        name: cfg.vectorIndex,
-        type: 'vectorSearch',
-        definition: {
-          fields: [
-            { type: 'vector', path: 'embedding', numDimensions: cfg.embeddingDims, similarity: 'cosine' },
-            { type: 'filter', path: 'postId' },
-            { type: 'filter', path: 'author' },
-          ],
-        },
-      });
+    // Filter fields: postId, and authorId for the author filter (by user id, never by display name).
+    const definition = {
+      fields: [
+        { type: 'vector', path: 'embedding', numDimensions: cfg.embeddingDims, similarity: 'cosine' },
+        { type: 'filter', path: 'postId' },
+        { type: 'filter', path: 'authorId' },
+      ],
+    };
+    type Field = { type?: string; path?: string; numDimensions?: number; similarity?: string };
+    const [found] = (await coll.listSearchIndexes(cfg.vectorIndex).toArray()) as { latestDefinition?: { fields?: Field[] } }[];
+    // Compared field by field: Atlas may return the definition with its keys in another order.
+    const key = (f: Field) => [f.type, f.path, f.numDimensions ?? '', f.similarity ?? ''].join(':');
+    const wanted = definition.fields.map(key).sort().join('|');
+    const current = (found?.latestDefinition?.fields ?? []).map(key).sort().join('|');
+    if (!found) {
+      await coll.createSearchIndex({ name: cfg.vectorIndex, type: 'vectorSearch', definition });
       console.log(`Vector index "${cfg.vectorIndex}" requested (${cfg.embeddingDims} dimensions, cosine).`);
+    } else if (current !== wanted) {
+      await coll.updateSearchIndex(cfg.vectorIndex, definition);
+      console.log(`Vector index "${cfg.vectorIndex}" update requested (filters: postId, authorId).`);
+    } else {
+      console.log(`Vector index "${cfg.vectorIndex}" is up to date.`);
     }
 
     const deadline = Date.now() + TIMEOUT_MS;

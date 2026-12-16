@@ -43,6 +43,8 @@ export function getAuthConfig() {
     bcryptCost: Math.min(15, Math.max(4, int('BCRYPT_COST', 12))),
     refreshTokenDays: Math.max(1, int('REFRESH_TOKEN_DAYS', 30)),
     rateLimitPerMinute: Math.max(0, int('AUTH_RATE_LIMIT_PER_MINUTE', 10)),
+    // Login attempts per account (email) per 15 minutes, from any number of IPs. 0 turns it off.
+    loginAttemptsPerAccount: Math.max(0, int('LOGIN_ATTEMPTS_PER_ACCOUNT', 10)),
   };
 }
 

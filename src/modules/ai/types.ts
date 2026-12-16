@@ -5,7 +5,10 @@
 export interface PostView {
   _id: string;
   title: string;
+  // The display name, copied at creation: not unique, and anyone can register with any name.
   author: string;
+  // The owner's user id: what identifies an author. Legacy posts have none.
+  authorId?: string;
   content: string;
   picture?: string | null;
 }
@@ -15,6 +18,7 @@ export interface PostLike {
   _id: unknown;
   title?: unknown;
   author?: unknown;
+  authorId?: unknown;
   content?: unknown;
 }
 
@@ -22,6 +26,8 @@ export interface Chunk {
   postId: string;
   title: string;
   author: string;
+  // Null for legacy posts without an owner. The vector index filters on it.
+  authorId: string | null;
   chunkIndex: number;
   text: string;
 }
@@ -36,7 +42,8 @@ export interface ChunkHit extends Chunk {
 
 export interface VectorSearchOptions {
   k?: number;
-  author?: string;
+  // Only chunks of this user's posts. By id, not name: names are neither unique nor protected.
+  authorId?: string;
 }
 
 export interface VectorStore {
@@ -58,6 +65,7 @@ export interface SearchHit {
   postId: string;
   title: string;
   author: string;
+  authorId: string | null;
   score: number;
   text: string;
   snippet: string;
@@ -77,6 +85,7 @@ export interface Indexer {
 export interface PostsRepo {
   getById(id: string): Promise<PostView | null>;
   listByAuthor(author: string, limit?: number): Promise<PostView[]>;
+  listByAuthorId(authorId: string, limit?: number): Promise<PostView[]>;
   latest(limit?: number): Promise<PostView[]>;
 }
 

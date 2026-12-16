@@ -9,6 +9,7 @@ import { MemoryUsageRepo } from '../src/modules/ai/repos/usageRepo.ts';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
 import { oauthAccounts, users } from '../src/modules/auth/db/schema.ts';
 import AuthService from '../src/modules/auth/auth.service.ts';
+import { userCountsQuery } from '../src/modules/admin/admin.service.ts';
 import { baseEnv, startApp, startDb, postJson, readJson, tokenFor, type TestApp } from './fakes.ts';
 
 interface AdminUser {
@@ -51,7 +52,7 @@ async function user(name: string, { admin = false } = {}) {
   const res = await postJson(app.url, '/api/auth/register', 'POST', { email, password: 'long enough', name });
   const { id } = (await readJson<{ user: { id: string } }>(res)).user;
   if (admin) await AuthService.setRole(email, 'admin');
-  return { id, email, token: await tokenFor({ id, name, role: admin ? 'admin' : 'user' }) };
+  return { id, email, token: await tokenFor({ id, name, role: admin ? 'admin' : 'user', verified: false }) };
 }
 
 const get = (path: string, token?: string) => postJson(app.url, `/api/admin${path}`, 'GET', undefined, token);
@@ -74,6 +75,13 @@ describe('admin access', () => {
     assert.equal(forbidden.status, 403);
     assert.deepEqual(await readJson(forbidden), { message: 'You do not have permission to do this' });
     assert.equal((await get('/users', admin.token)).status, 200);
+  });
+
+  test('a demoted admin is refused at once, although their access token still says admin', async () => {
+    const admin = await user('Root', { admin: true });
+    assert.equal((await get('/users', admin.token)).status, 200);
+    await AuthService.setRole(admin.email, 'user');
+    assert.equal((await get('/users', admin.token)).status, 403);
   });
 });
 
@@ -116,6 +124,19 @@ describe('stats', () => {
     ]);
     assert.deepEqual(stats.features, { email: true, google: false });
   });
+
+  // PGlite accepts a Date parameter, production's postgres.js does not (500 on /stats): every
+  // parameter must reach the driver already encoded.
+  test('the user counts query sends no Date objects to the driver', () => {
+    const { params } = userCountsQuery(new Date('2026-12-09T00:00:00Z')).toSQL();
+    assert.deepEqual(params, ['2026-12-09T00:00:00.000Z']);
+  });
+});
+
+test('GET /api/health runs a real query on PostgreSQL (here PGlite); MongoDB is not connected in tests', async () => {
+  const res = await fetch(`${app.url}/api/health`);
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { status: 'unavailable', mongo: 'down', postgres: 'up' });
 });
 
 describe('users and roles', () => {

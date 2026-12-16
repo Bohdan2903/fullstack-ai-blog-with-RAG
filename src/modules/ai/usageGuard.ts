@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { getConfig } from './config.ts';
 import { getAiDeps } from './container.ts';
 import { RATE_LIMIT } from './errors.ts';
+import { isLimited } from '../auth/access.ts';
 
 // Spending guards for the routes that call a model (ask, chat, summary, tags). Search uses local
 // embeddings only and is never guarded. Order in ai.routes.ts:
@@ -11,6 +12,10 @@ import { RATE_LIMIT } from './errors.ts';
 export const AI_PAUSED = 'AI features are paused on this demo. Posts and search still work.';
 export const USER_DAILY_LIMIT_REACHED =
   "You have used today's AI requests for your account. Try again tomorrow; posts and search still work.";
+export const UNVERIFIED_LIMIT_REACHED =
+  "You have used today's AI requests for an account with an unconfirmed email. Confirm your email to get more, or try again tomorrow.";
+export const UNVERIFIED_POOL_REACHED =
+  "Today's AI requests for accounts with an unconfirmed email are used up. Confirm your email to keep going, or try again tomorrow.";
 export const DAILY_LIMIT_REACHED =
   "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work.";
 export const PROVIDER_QUOTA: string = RATE_LIMIT;
@@ -55,17 +60,20 @@ export const utcDay = (now: Date) => now.toISOString().slice(0, 10);
 
 // The usage key of one user's model requests on a day (the app-wide key is the day itself).
 export const userUsageKey = (day: string, userId: string) => `${day}:user:${userId}`;
+// All unverified accounts together (auth/access.ts).
+export const unverifiedUsageKey = (day: string) => `${day}:unverified`;
 
-function secondsUntilNextUtcDay(now: Date) {
+export function secondsUntilNextUtcDay(now: Date) {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
   return Math.ceil((next - now.getTime()) / 1000);
 }
 
-// The user's daily limit first, then the app-wide one. Both are counted at admission, before the
-// model call: a request that later fails at the provider has still used provider quota. A request
-// the app-wide limit refuses has still used one of the user's requests.
+// The user's daily limit first (smaller for an unconfirmed email, which also draws on a pool shared
+// by all such accounts), then the app-wide one. All are counted at admission, before the model
+// call: a request that later fails at the provider has still used provider quota. A request a later
+// limit refuses has still used the earlier ones.
 export async function dailyLimitGuard(req: Request, res: Response, next: NextFunction) {
-  const { dailyLimit, userDailyLimit } = getConfig();
+  const { dailyLimit, userDailyLimit, unverifiedDailyLimit, unverifiedPoolDailyLimit } = getConfig();
   const now = new Date();
   const day = utcDay(now);
   const usage = getAiDeps().usage;
@@ -73,8 +81,15 @@ export async function dailyLimitGuard(req: Request, res: Response, next: NextFun
     res.set('Retry-After', String(secondsUntilNextUtcDay(now)));
     res.status(429).json({ message });
   };
-  if (userDailyLimit > 0 && req.user && !(await usage.tryConsume(userUsageKey(day, req.user.id), userDailyLimit))) {
-    refuse(USER_DAILY_LIMIT_REACHED);
+  const limited = req.user ? isLimited(req.user) : false;
+  // The smaller of the two when both are on; 0 means off.
+  const userLimit = limited && unverifiedDailyLimit > 0 ? Math.min(unverifiedDailyLimit, userDailyLimit || Infinity) : userDailyLimit;
+  if (userLimit > 0 && req.user && !(await usage.tryConsume(userUsageKey(day, req.user.id), userLimit))) {
+    refuse(limited ? UNVERIFIED_LIMIT_REACHED : USER_DAILY_LIMIT_REACHED);
+    return;
+  }
+  if (limited && unverifiedPoolDailyLimit > 0 && !(await usage.tryConsume(unverifiedUsageKey(day), unverifiedPoolDailyLimit))) {
+    refuse(UNVERIFIED_POOL_REACHED);
     return;
   }
   if (dailyLimit > 0 && !(await usage.tryConsume(day, dailyLimit))) {
