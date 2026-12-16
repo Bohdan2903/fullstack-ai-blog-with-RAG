@@ -1,7 +1,7 @@
 import express, { type RequestHandler } from 'express';
 import AiController from './ai.controller.ts';
 import { isAiConfigured } from './config.ts';
-import { aiRateLimit } from './rateLimit.ts';
+import { aiRateLimit, searchRateLimit } from './rateLimit.ts';
 import { aiEnabledGuard, dailyLimitGuard, providerCooldownGuard } from './usageGuard.ts';
 import { requireAuth } from '../auth/auth.middleware.ts';
 
@@ -17,8 +17,8 @@ const requireAiKey: RequestHandler = (_req, res, next) => {
   next();
 };
 
-// Search uses local embeddings only: public, like the posts.
-router.get('/search', AiController.search);
+// Search uses local embeddings only: public, like the posts, with its own per-IP limit.
+router.get('/search', searchRateLimit, AiController.search);
 // Saved chats belong to a user; they need no model call, so no key either.
 router.get('/threads', requireAuth, AiController.listThreads);
 router.get('/threads/:id', requireAuth, AiController.getThread);

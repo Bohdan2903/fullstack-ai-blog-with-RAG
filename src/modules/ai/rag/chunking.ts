@@ -11,6 +11,7 @@ export async function chunkPost(post: PostLike, { chunkSize = 800, chunkOverlap 
     postId,
     title: String(post.title ?? ''),
     author: String(post.author ?? ''),
+    authorId: post.authorId ? String(post.authorId) : null,
     chunkIndex,
     text,
   }));

@@ -1,4 +1,3 @@
-import mongoose from 'mongoose';
 import { count, desc, eq, gt, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import HttpError from '../../shared/http/HttpError.ts';
 import Post from '../posts/post.model.ts';
@@ -80,12 +79,11 @@ async function userStats() {
 }
 
 async function postStats() {
-  // Posts have no createdAt; an ObjectId starts with its creation time.
-  const weekAgo = mongoose.Types.ObjectId.createFromTime(Math.floor((Date.now() - 7 * DAY_MS) / 1000));
+  const weekAgo = new Date(Date.now() - 7 * DAY_MS);
   const [total, withoutOwner, newLast7Days, topAuthors] = await Promise.all([
     Post.countDocuments(),
     Post.countDocuments({ $or: [{ authorId: { $exists: false } }, { authorId: null }, { authorId: '' }] }),
-    Post.countDocuments({ _id: { $gte: weekAgo } }),
+    Post.countDocuments({ createdAt: { $gte: weekAgo } }),
     Post.aggregate<{ _id: string; count: number }>([
       { $group: { _id: '$author', count: { $sum: 1 } } },
       { $sort: { count: -1, _id: 1 } },

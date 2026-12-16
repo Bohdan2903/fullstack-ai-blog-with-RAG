@@ -1,7 +1,9 @@
 import type { RequestHandler } from 'express';
 import HttpError from '../../shared/http/HttpError.ts';
 import { verifyAccessToken, type AuthUser } from './tokens.ts';
-import type { Role } from './db/schema.ts';
+import { eq } from 'drizzle-orm';
+import { getDb } from './db/index.ts';
+import { users, type Role } from './db/schema.ts';
 
 const bearer = (header: string | undefined) => {
   const match = /^Bearer (\S+)$/i.exec(header ?? '');
@@ -23,11 +25,20 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   next();
 };
 
-// After requireAuth: 403 unless the user has one of the roles (the /api/admin routes).
+// After requireAuth: 403 unless the user has one of the roles (the /api/admin routes). The role
+// is checked in the database too, not only in the token: a demoted admin loses access at once
+// instead of keeping it until the access token expires (up to 15 minutes). One small query per
+// request, on these routes only.
 export function requireRole(...roles: Role[]): RequestHandler {
-  return (req, _res, next) => {
+  const forbidden = () => new HttpError(403, 'You do not have permission to do this');
+  return async (req, _res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
-      next(new HttpError(403, 'You do not have permission to do this'));
+      next(forbidden());
+      return;
+    }
+    const [row] = await getDb().select({ role: users.role }).from(users).where(eq(users.id, req.user.id)).limit(1);
+    if (!row || !roles.includes(row.role)) {
+      next(forbidden());
       return;
     }
     next();

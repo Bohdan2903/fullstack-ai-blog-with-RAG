@@ -42,6 +42,9 @@ export function getConfig() {
     historyTurns: Math.max(1, int('AI_HISTORY_TURNS', 10)),
     // Requests per minute per client IP on the routes that call a model. 0 turns the limit off.
     rateLimitPerMinute: Math.max(0, int('AI_RATE_LIMIT_PER_MINUTE', 20)),
+    // Search needs no model, but each request embeds the query on the CPU and scans the vector
+    // index: requests per minute per client IP. 0 turns the limit off.
+    searchRateLimitPerMinute: Math.max(0, int('AI_SEARCH_RATE_LIMIT_PER_MINUTE', 30)),
     // Spending guards on the routes that call a model (usageGuard.ts):
     // AI_ENABLED=false pauses them (503) even with a key set; posts and search keep working.
     aiEnabled: (process.env.AI_ENABLED ?? '').trim().toLowerCase() !== 'false',
@@ -50,6 +53,10 @@ export function getConfig() {
     // Model-calling requests per UTC day for one user, so one account cannot use up the app-wide
     // limit. 0 turns it off.
     userDailyLimit: Math.max(0, int('AI_USER_DAILY_LIMIT', 30)),
+    // Accounts with an unconfirmed email (auth/access.ts): requests a day for each, and for all of
+    // them together, so throwaway sign-ups cannot use up the app-wide limit. 0 turns either off.
+    unverifiedDailyLimit: Math.max(0, int('AI_UNVERIFIED_DAILY_LIMIT', 3)),
+    unverifiedPoolDailyLimit: Math.max(0, int('AI_UNVERIFIED_POOL_DAILY_LIMIT', 30)),
     // After the provider answers 429 (rate limit or used-up free quota), model routes answer 429
     // themselves for this long instead of sending requests that would be refused.
     quotaCooldownSeconds: Math.max(0, int('AI_QUOTA_COOLDOWN_SECONDS', 300)),

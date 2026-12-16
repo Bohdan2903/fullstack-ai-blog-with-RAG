@@ -11,6 +11,9 @@ export interface Post {
   content: string;
   tags: string[];
   picture?: string;
+  // ISO dates; posts from before timestamps have them only after npm run posts:backfill-dates.
+  createdAt?: string;
+  updatedAt?: string;
   __v: number;
 }
 

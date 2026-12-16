@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import PostService, { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './posts.service.ts';
 import HttpError from '../../shared/http/HttpError.ts';
 import { currentUser } from '../auth/auth.middleware.ts';
-import type { CreatePostInput, UpdatePostInput } from './posts.schemas.ts';
+import type { CreatePostInput, LegacyUpdatePostInput, UpdatePostInput } from './posts.schemas.ts';
 
 type IdParams = { id: string };
 
@@ -43,8 +43,15 @@ class PostController {
     res.json(post);
   }
 
-  // JSON or multipart/form-data (optional `picture` file, FR-24).
-  async update(req: Request<object, unknown, UpdatePostInput>, res: Response) {
+  // PUT /api/posts/:id, JSON or multipart/form-data (optional `picture` file, FR-24).
+  async update(req: Request<IdParams, unknown, UpdatePostInput>, res: Response) {
+    const updated = await PostService.update(req.params.id, req.body, req.files?.picture, currentUser(req));
+    if (!updated) throw new HttpError(404, 'Post not found');
+    res.json(updated);
+  }
+
+  // PUT /api/posts with `_id` in the body: the old form, for one release (posts.schemas.ts).
+  async legacyUpdate(req: Request<object, unknown, LegacyUpdatePostInput>, res: Response) {
     const { _id: id, ...changes } = req.body;
     const updated = await PostService.update(id, changes, req.files?.picture, currentUser(req));
     if (!updated) throw new HttpError(404, 'Post not found');

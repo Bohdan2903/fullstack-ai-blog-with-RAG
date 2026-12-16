@@ -15,6 +15,13 @@
       "when": 1797436206652,
       "tag": "0001_email_and_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797447319968,
+      "tag": "0002_refresh_token_families",
+      "breakpoints": true
     }
   ]
 }

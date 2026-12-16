@@ -24,14 +24,14 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 - Sign-up, login, logout; roles `user` and `admin` (`npm run auth:make-admin -- <email>`)
 - Email verification and password reset by mail: single-use links (only a hash stored), the same answer for unknown emails, one mail a minute per user
 - Sign in with Google (OpenID Connect: authorization code with PKCE, `state`, `nonce`, ID token checked against Google's keys); links to an existing account only through a verified email
-- Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL
+- Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL; a copied token used again revokes that whole login (token families)
 - Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
 - Request bodies validated with zod: `400` with a message per field
 - A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only
 - Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
 
 **Blog**
-- Posts CRUD with image upload (type and size checked; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
+- Posts CRUD with image upload (decoded and re-encoded with sharp: real images only, no EXIF/GPS, at most 2000 px; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
 - Tags (up to 5 per post, filter by tag, tag counts) and pagination (`?page=&limit=&tag=`)
 - React UI: post list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags
 
@@ -205,7 +205,7 @@ docker compose up --build     # http://localhost:8080
 | Container | Image | What it does |
 |---|---|---|
 | `web` | `client/Dockerfile` | Builds the React app and serves it with Caddy. `/api/*` and uploaded pictures are proxied to `api`, the same routes the Vite dev server proxies. Set `SITE_ADDRESS` to a domain name and Caddy gets a Let's Encrypt certificate itself |
-| `api` | `Dockerfile` | Express API on Node 22 (Debian slim: `onnxruntime-node` needs glibc). Runs as the non-root `node` user, the embedding model is downloaded at build time, `HEALTHCHECK` calls `/api/health`. Uploads go to the `uploads` volume |
+| `api` | `Dockerfile` | Express API on Node 22 (Debian slim: `onnxruntime-node` needs glibc). Runs as the non-root `node` user, the embedding model is downloaded at build time, `HEALTHCHECK` calls `/api/health/live`. Uploads go to the `uploads` volume |
 
 - `DB_URL` pointing at `localhost` does not work inside a container: use Atlas (add your IP to its Network Access list) or `host.docker.internal`.
 - The one-off scripts run in the same image: `docker compose run --rm api npm run ai:reindex`.
@@ -294,10 +294,11 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `BCRYPT_COST` | no | `12` | bcrypt work factor (4 to 15) |
 | `REFRESH_TOKEN_DAYS` | no | `30` | Refresh token lifetime |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Register and login per client IP per minute (refresh: six times that, since the client refreshes on every page load); `0` turns it off |
+| `LOGIN_ATTEMPTS_PER_ACCOUNT` | no | `10` | Login attempts per email per 15 minutes from any IPs (the same answer whether the account exists); `0` turns it off |
 | `APP_URL` | in production, for mail and Google | `http://localhost:5173` | The site's public origin: links in mails and the Google redirect URI. Terraform sets it in production |
 | `SMTP_USER`, `SMTP_PASS` | no | - | Outgoing mail (Gmail: the address and an app password). Without them a dev server prints mails to the console and a production server has mail off |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | no | `smtp.gmail.com`, `465`, `SMTP_USER` | Another SMTP server, or a sender name |
-| `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app (per process); over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
+| `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app; over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | - | Google sign-in (OAuth client, redirect URI `<APP_URL>/api/auth/google/callback`). Without them the button is hidden |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
 | `FILE_STORAGE` | no | local disk | `s3` stores pictures in `S3_BUCKET` (region `S3_REGION`) with the default AWS credentials (the EC2 instance role). Terraform sets all three in production. Do not set it locally |
@@ -310,9 +311,13 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `AI_MAX_STEPS` | no | `4` | Max tool rounds in the agent |
 | `AI_HISTORY_TURNS` | no | `10` | Earlier user turns of a chat sent to the model on each answer (cost cap; memory keeps them all) |
 | `AI_RATE_LIMIT_PER_MINUTE` | no | `20` | Model-calling requests per minute per client IP; `0` turns it off |
+| `AI_SEARCH_RATE_LIMIT_PER_MINUTE` | no | `30` | Searches per minute per client IP (each embeds the query on the CPU); `0` turns it off |
 | `AI_ENABLED` | no | `true` | `false` pauses the model-calling routes (`503`) even with a key set; posts and search keep working |
 | `AI_DAILY_LIMIT` | no | `200` | Model-calling requests per UTC day for the whole app, counted in MongoDB; over it `429` until midnight UTC. `0` turns it off |
 | `AI_USER_DAILY_LIMIT` | no | `30` | Model-calling requests per UTC day for one user; `0` turns it off |
+| `AI_UNVERIFIED_DAILY_LIMIT` | no | `3` | The same for an account with an unconfirmed email (admins excepted) |
+| `AI_UNVERIFIED_POOL_DAILY_LIMIT` | no | `30` | All unconfirmed accounts together per UTC day, so throwaway sign-ups cannot use up the app-wide limit |
+| `UNVERIFIED_POSTS_PER_DAY` | no | `3` | Posts per UTC day for an unconfirmed account; such accounts cannot add pictures |
 | `AI_QUOTA_COOLDOWN_SECONDS` | no | `300` | After the provider answers `429`, how long the app answers `429` itself instead of calling it again |
 | `RAG_TOP_K` | no | `4` | Posts retrieved per question |
 | `AI_EMBEDDING_MODEL` | no | `Xenova/all-MiniLM-L6-v2` | Local embedding model (must produce 384 dimensions) |
@@ -328,6 +333,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `npm start` | Start the server (`node src/index.ts`) |
 | `npm run typecheck` | Type-check the project with `tsc --noEmit` |
 | `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key (PostgreSQL runs in memory) |
+| `npm run posts:backfill-dates` | Once: gives posts from before `createdAt`/`updatedAt` both dates from their ObjectId; only posts without `createdAt`, so it is safe to repeat. Writes to the database in `DB_URL` |
 | `npm run db:generate` | Generate a SQL migration from `src/modules/auth/db/schema.ts` (drizzle-kit) |
 | `npm run auth:make-admin -- <email>` | Give a registered user the admin role (`--revoke` takes it back) |
 | `npm run ai:create-index` | Create the Atlas vector index and the `postId` index, wait until queryable |
@@ -367,7 +373,9 @@ Reading posts and semantic search are public. Writing posts and every route that
 | GET | `/admin/users?page=&limit=&q=` | Users, newest first, search by email or name |
 | PATCH | `/admin/users/:id/role` | `{ role: "user" \| "admin" }`; not your own role; taking admin away ends their sessions |
 
-`GET /health` returns `200 {"status":"ok","db":"up"}` while MongoDB is connected and `503` otherwise. Docker and deploy checks use it.
+`GET /health` returns `200 {"status":"ok","mongo":"up","postgres":"up"}` when MongoDB is connected and PostgreSQL answers `select 1` within 3 s, `503` otherwise. The deploy workflow and CI use it.
+
+`GET /health/live` returns the MongoDB part only (`{"status":"ok","mongo":"up"}`), with no database query. The Docker healthcheck calls it every 30 s; if it queried PostgreSQL, the Neon compute would never suspend and would use up the free tier's compute hours.
 
 ### Posts
 
@@ -377,7 +385,7 @@ Reading posts and semantic search are public. Writing posts and every route that
 | GET | `/posts?page=&limit=&tag=` | One page of posts, newest first: `{ items, total, page, limit, pages }` (10 per page by default, at most 50); `tag` filters |
 | GET | `/posts/tags` | The most used tags with post counts |
 | GET | `/posts/:id` | Get a post by id |
-| PUT | `/posts` | Update a post (owner or admin; JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
+| PUT | `/posts/:id` | Update a post (owner or admin; JSON or `multipart/form-data`; without a file the picture is kept) |
 | DELETE | `/posts/:id` | Delete a post (owner or admin) |
 
 Uploaded images are served at `http://localhost:5050/<filename>`, from the local disk or, with `FILE_STORAGE=s3`, streamed from the private bucket (only `GET`/`HEAD` of a stored name reaches S3; cached for a year, since names never change).
@@ -408,8 +416,8 @@ curl -X POST http://localhost:5050/api/posts -H "Authorization: Bearer $TOKEN" \
   -F title="Hello" -F content="First post" -F picture=@./image.jpg
 
 # update a post, keeping its picture (no file sent)
-curl -X PUT http://localhost:5050/api/posts -H "Authorization: Bearer $TOKEN" \
-  -F _id="<post id>" -F title="Hello again"
+curl -X PUT "http://localhost:5050/api/posts/<post id>" -H "Authorization: Bearer $TOKEN" \
+  -F title="Hello again"
 
 # ask the blog
 curl -X POST http://localhost:5050/api/ai/ask -H "Authorization: Bearer $TOKEN" \

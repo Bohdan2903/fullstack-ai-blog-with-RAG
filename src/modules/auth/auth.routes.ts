@@ -11,12 +11,14 @@ const authRouter = express.Router();
 
 // Slows down password guessing and mass sign-ups: one shared budget per client IP.
 const authRateLimit = createRateLimit({
+  name: 'auth',
   limit: () => getAuthConfig().rateLimitPerMinute,
   message: 'Too many attempts. Wait a minute and try again.',
 });
 // The client refreshes on every page load, so refresh has its own, looser budget: reloading the
 // page must not use up the login attempts. A refresh token is 256 random bits, nothing to guess.
 const refreshRateLimit = createRateLimit({
+  name: 'refresh',
   limit: () => getAuthConfig().rateLimitPerMinute * 6,
   message: 'Too many attempts. Wait a minute and try again.',
 });

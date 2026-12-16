@@ -8,8 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import path from 'node:path';
 import mongoose from 'mongoose';
+import sharp from 'sharp';
 import type { TestContext } from 'node:test';
 import Post from '../src/modules/posts/post.model.ts';
+import { drainIndexing } from '../src/modules/posts/indexQueue.ts';
 import { createApp } from '../src/app.ts';
 import { createIndexer } from '../src/modules/ai/rag/indexer.ts';
 import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.ts';
@@ -121,9 +123,17 @@ function storedPicture(t: TestContext, extension = '.png') {
   return { name, file };
 }
 
+// Real images: uploads are decoded and encoded again (files.service.ts).
+const PNG = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#c33' } }).png().toBuffer();
+// A JPEG with GPS EXIF, which must not survive the upload.
+const JPEG_WITH_GPS = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#3c3' } })
+  .withExif({ IFD0: { Copyright: 'someone' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '59/1 20/1 0/1' } })
+  .jpeg()
+  .toBuffer();
+
 function pictureForm(
   fields: Record<string, string>,
-  { type = 'image/png', fileName = 'photo.png', bytes = 'fake-png-bytes' } = {},
+  { type = 'image/png', fileName = 'photo.png', bytes = PNG as Buffer | string } = {},
 ): FormData {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
@@ -141,13 +151,18 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const created = await postJson(app.url, '/api/posts', 'POST', { author: 'Ann', title: 'Garden', content: longContent.slice(0, 2000) }, token);
     assert.equal(created.status, 201);
     assert.equal((await readJson<{ title: string }>(created)).title, 'Garden');
+    // Indexing runs in the background (indexQueue.ts), after the response.
+    await drainIndexing();
     assert.ok(chunksFor(id).length >= 2, `got ${chunksFor(id).length} chunks`);
     for (const c of chunksFor(id)) assert.equal(c.embedding.length, 384);
+    // The author filter of the RAG (by user id) needs the owner on every chunk.
+    for (const c of chunksFor(id)) assert.equal(c.authorId, ALICE.id);
 
     const before = chunksFor(id).length;
     const shortContent = 'Short note about basil.';
-    const updated = await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), content: shortContent }, token);
+    const updated = await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { content: shortContent }, token);
     assert.equal(updated.status, 200);
+    await drainIndexing();
     assert.deepEqual(
       chunksFor(id).map((c) => c.text),
       [shortContent],
@@ -159,11 +174,42 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const otherId = new mongoose.Types.ObjectId();
     mockPostMethods(t, { id: otherId });
     await postJson(app.url, '/api/posts', 'POST', { author: 'Bob', title: 'O', content: 'other post text' }, token);
+    await drainIndexing();
     assert.equal(chunksFor(otherId).length, 1);
     const deleted = await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() });
     assert.equal(deleted.status, 200);
+    await drainIndexing();
     assert.equal(chunksFor(id).length, 0);
     assert.equal(chunksFor(otherId).length, 1);
+  });
+
+  test('the response does not wait for indexing; jobs run one at a time, in order', async (t) => {
+    await app.close();
+    const log: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow = {
+      indexPost: async () => {
+        log.push('index start');
+        await gate;
+        log.push('index end');
+        return 1;
+      },
+      reindexPost: async () => 0,
+      removePost: async () => {
+        log.push('remove');
+      },
+      reindexAll: async () => ({ posts: 0, chunks: 0 }),
+    };
+    app = await startApp({ indexer: slow });
+    const id = new mongoose.Types.ObjectId();
+    mockPostMethods(t, { id });
+    const created = await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C' }, token);
+    assert.equal(created.status, 201, 'answered while the index job is still running');
+    assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() })).status, 200);
+    release();
+    await drainIndexing();
+    assert.deepEqual(log, ['index start', 'index end', 'remove'], 'the remove waits for the index');
   });
 
   test('an indexer failure does not change the write responses; the error is logged', async (t) => {
@@ -189,10 +235,11 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const created = await postJson(app.url, '/api/posts', 'POST', { author: 'Ann', title: 'Safe', content: 'Body text.' }, token);
     assert.equal(created.status, 201);
     assert.equal((await readJson<{ title: string }>(created)).title, 'Safe');
+    await drainIndexing();
     assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes('[ai-index] index failed')), 'index failure is logged');
 
     const id = new mongoose.Types.ObjectId();
-    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'New' }, token)).status, 200);
+    assert.equal((await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { title: 'New' }, token)).status, 200);
     assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() })).status, 200);
   });
 });
@@ -211,13 +258,16 @@ describe('lookup and update errors', () => {
     assert.equal((await fetch(`${app.url}/api/posts/not-an-id`)).status, 400);
   });
 
-  test('PUT without _id returns 400; PUT for an unknown id returns 404', async (t) => {
+  test('PUT for an unknown id returns 404; the old form (PUT /api/posts, _id in the body) still works for now', async (t) => {
     const noId = await postJson(app.url, '/api/posts', 'PUT', { title: 'no id' }, token);
     assert.equal(noId.status, 400);
     assert.ok((await readJson<ErrorBody>(noId)).message);
+    const id = new mongoose.Types.ObjectId();
+    mockPostMethods(t, { id });
+    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'Old page' }, token)).status, 200);
 
     mockPostMethods(t, { updateReturnsNull: true });
-    const unknown = await postJson(app.url, '/api/posts', 'PUT', { _id: String(new mongoose.Types.ObjectId()) }, token);
+    const unknown = await postJson(app.url, `/api/posts/${new mongoose.Types.ObjectId()}`, 'PUT', {}, token);
     assert.equal(unknown.status, 404);
   });
 });
@@ -226,8 +276,8 @@ describe('only title, content and tags are writable', () => {
   test('PUT drops operators, _id, picture and unknown fields; POST stores only the post fields', async (t) => {
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id });
-    const put = await postJson(app.url, '/api/posts', 'PUT', {
-      _id: String(id),
+    const put = await postJson(app.url, `/api/posts/${id}`, 'PUT', {
+      _id: String(new mongoose.Types.ObjectId()),
       title: 'Kept',
       $rename: { content: 'hidden' },
       $inc: { __v: 5 },
@@ -261,7 +311,7 @@ describe('only title, content and tags are writable', () => {
       { field: 'content', message: 'Content is required' },
       { field: 'tags', message: 'A post can have at most 5 tags' },
     ]);
-    const operator = await postJson(app.url, '/api/posts', 'PUT', { _id: String(new mongoose.Types.ObjectId()), title: { $gt: '' } }, token);
+    const operator = await postJson(app.url, `/api/posts/${String(new mongoose.Types.ObjectId())}`, 'PUT', { title: { $gt: '' } }, token);
     assert.equal(operator.status, 400);
     assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: { $ne: null }, title: 'x' }, token)).status, 400);
     assert.equal(store.created, null);
@@ -275,7 +325,7 @@ describe('permissions', () => {
     const id = String(new mongoose.Types.ObjectId());
     const results = [
       await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C' }),
-      await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'T' }),
+      await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'T' }),
       await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE' }),
       await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C' }, 'not-a-token'),
     ];
@@ -291,7 +341,7 @@ describe('permissions', () => {
     const deleteCall = t.mock.fn();
     const bob = await tokenFor(BOB);
     const id = String(new mongoose.Types.ObjectId());
-    const edit = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: pictureForm({ _id: id, title: 'Mine now' }), headers: auth(bob) });
+    const edit = await fetch(`${app.url}/api/posts/${id}`, { method: 'PUT', body: pictureForm({ title: 'Mine now' }), headers: auth(bob) });
     assert.equal(edit.status, 403);
     assert.deepEqual(await readJson(edit), { message: 'You can only change your own posts' });
     mockModel(t, Post, 'findByIdAndDelete', deleteCall);
@@ -305,39 +355,45 @@ describe('permissions', () => {
     const admin = await tokenFor(ADMIN);
     const id = String(new mongoose.Types.ObjectId());
     const store = mockPostMethods(t);
-    const edited = await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'Fixed typo' }, admin);
+    const edited = await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'Fixed typo' }, admin);
     assert.equal(edited.status, 200);
     assert.deepEqual(store.changes, { title: 'Fixed typo' }, 'author and authorId are not touched');
     assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth(admin) })).status, 200);
 
     mockPostMethods(t, { authorId: null });
-    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'x' }, token)).status, 403, 'a user cannot claim a legacy post');
-    assert.equal((await postJson(app.url, '/api/posts', 'PUT', { _id: id, title: 'x' }, admin)).status, 200);
+    assert.equal((await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'x' }, token)).status, 403, 'a user cannot claim a legacy post');
+    assert.equal((await postJson(app.url, `/api/posts/${id}`, 'PUT', { title: 'x' }, admin)).status, 200);
   });
 });
 
 describe('picture uploads', () => {
-  test('a PUT with a picture stores the file under an extension from its image type', async (t) => {
+  test('a PUT with a picture stores it re-encoded, typed by its content, without EXIF or GPS', async (t) => {
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id });
-    const form = pictureForm({ _id: String(id), title: 'With picture' }, { type: 'image/jpeg', fileName: 'photo.html' });
-    const res = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: form, headers: auth() });
+    assert.ok((await sharp(JPEG_WITH_GPS).metadata()).exif, 'the fixture has EXIF');
+    // The client claims PNG and an .html name: the content (JPEG) decides.
+    const form = pictureForm({ title: 'With picture' }, { type: 'image/png', fileName: 'photo.html', bytes: JPEG_WITH_GPS });
+    const res = await fetch(`${app.url}/api/posts/${id}`, { method: 'PUT', body: form, headers: auth() });
     assert.equal(res.status, 200);
     const body = await readJson<{ picture?: string }>(res);
     const picture = store.changes.picture ?? '';
     const file = path.join(STATIC_DIR, picture);
     t.after(() => existsSync(file) && unlinkSync(file));
-    assert.match(picture, /^[0-9a-f-]{36}\.jpg$/, 'extension comes from the image type, not the file name');
+    assert.match(picture, /^[0-9a-f-]{36}\.jpg$/, 'extension comes from the content, not the type or file name');
     assert.equal(body.picture, picture);
-    assert.equal(readFileSync(file, 'utf8'), 'fake-png-bytes', 'the uploaded bytes are stored');
+    const stored = await sharp(readFileSync(file)).metadata();
+    assert.equal(stored.format, 'jpeg');
+    assert.equal(stored.exif, undefined, 'EXIF (with GPS) is gone');
+    assert.deepEqual([stored.width, stored.height], [4, 3]);
     assert.equal(store.changes.title, 'With picture');
   });
 
-  test('HTML and SVG are rejected with 415 and nothing is stored', async (t) => {
+  test('HTML and SVG are rejected with 415 and nothing is stored, whatever type the client claims', async (t) => {
     const before = staticFiles();
-    for (const type of ['text/html', 'image/svg+xml']) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script></svg>';
+    for (const [type, bytes] of [['text/html', '<h1>hi</h1>'], ['image/png', '<h1>hi</h1>'], ['image/svg+xml', svg], ['image/png', svg]] as const) {
       const store = mockPostMethods(t);
-      const form = pictureForm({ author: 'Ann', title: 'T', content: 'C' }, { type, fileName: 'x.html' });
+      const form = pictureForm({ author: 'Ann', title: 'T', content: 'C' }, { type, fileName: 'x.png', bytes });
       const res = await fetch(`${app.url}/api/posts`, { method: 'POST', body: form, headers: auth() });
       assert.equal(res.status, 415, type);
       assert.match((await readJson<ErrorBody>(res)).message, /PNG, JPEG/);
@@ -360,7 +416,7 @@ describe('picture uploads', () => {
     const old = storedPicture(t);
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id, oldPicture: old.name });
-    const res = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: pictureForm({ _id: String(id) }), headers: auth() });
+    const res = await fetch(`${app.url}/api/posts/${id}`, { method: 'PUT', body: pictureForm({}), headers: auth() });
     assert.equal(res.status, 200);
     const fresh = path.join(STATIC_DIR, store.changes.picture ?? '');
     t.after(() => existsSync(fresh) && unlinkSync(fresh));
@@ -372,7 +428,7 @@ describe('picture uploads', () => {
     const old = storedPicture(t);
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id, oldPicture: old.name });
-    const res = await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'Only the title' }, token);
+    const res = await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { title: 'Only the title' }, token);
     assert.equal(res.status, 200);
     assert.equal('picture' in store.changes, false);
     assert.ok(existsSync(old.file), 'the picture is still there');
@@ -426,13 +482,13 @@ describe('error responses', () => {
 });
 
 describe('deployment hooks', () => {
-  async function getHealth(options?: Parameters<typeof createApp>[0]) {
+  async function getHealth(options?: Parameters<typeof createApp>[0], path = '/api/health') {
     const server = createApp(options).listen(0);
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('server has no port');
     try {
-      const res = await fetch(`http://127.0.0.1:${address.port}/api/health`);
+      const res = await fetch(`http://127.0.0.1:${address.port}${path}`);
       return { status: res.status, body: await readJson<Record<string, string>>(res) };
     } finally {
       server.closeAllConnections();
@@ -440,13 +496,40 @@ describe('deployment hooks', () => {
     }
   }
 
-  test('GET /api/health is 503 while the database is down and 200 once it is up', async () => {
-    const down = await getHealth();
-    assert.equal(down.status, 503);
-    assert.deepEqual(down.body, { status: 'unavailable', db: 'down' });
-    const up = await getHealth({ isDbReady: () => true });
-    assert.equal(up.status, 200);
-    assert.deepEqual(up.body, { status: 'ok', db: 'up' });
+  test('GET /api/health checks MongoDB and PostgreSQL; /api/health/live only the MongoDB connection', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    let pings = 0;
+    const pgUp = async () => {
+      pings++;
+    };
+    const pgDown = async () => {
+      throw new Error('connection refused');
+    };
+    assert.deepEqual(await getHealth({ isMongoReady: () => false, pingPostgres: pgUp }), {
+      status: 503,
+      body: { status: 'unavailable', mongo: 'down', postgres: 'up' },
+    });
+    assert.deepEqual(await getHealth({ isMongoReady: () => true, pingPostgres: pgDown }), {
+      status: 503,
+      body: { status: 'unavailable', mongo: 'up', postgres: 'down' },
+    });
+    assert.deepEqual(await getHealth({ isMongoReady: () => true, pingPostgres: pgUp }), {
+      status: 200,
+      body: { status: 'ok', mongo: 'up', postgres: 'up' },
+    });
+    assert.equal(pings, 2);
+
+    // The Docker healthcheck: no PostgreSQL query, so an idle Neon compute can suspend.
+    const live = await getHealth({ isMongoReady: () => true, pingPostgres: pgUp }, '/api/health/live');
+    assert.deepEqual(live, { status: 200, body: { status: 'ok', mongo: 'up' } });
+    assert.equal(pings, 2, 'live did not ping PostgreSQL');
+    assert.equal((await getHealth({ isMongoReady: () => false }, '/api/health/live')).status, 503);
+  });
+
+  test('GET /api/health answers 503 when PostgreSQL does not answer in time', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const hanging = { isMongoReady: () => true, pingPostgres: () => new Promise<void>(() => {}), postgresTimeoutMs: 50 };
+    assert.deepEqual(await getHealth(hanging), { status: 503, body: { status: 'unavailable', mongo: 'up', postgres: 'down' } });
   });
 
   test('TRUST_PROXY: unset or empty keeps Express defaults; a hop count, boolean or address list is parsed', () => {
@@ -464,5 +547,15 @@ describe('deployment hooks', () => {
     assert.equal(trustProxyWith('true'), true);
     assert.equal(trustProxyWith('false'), false);
     assert.equal(trustProxyWith('loopback, uniquelocal'), 'loopback, uniquelocal');
+  });
+});
+
+describe('body size', () => {
+  test('a post at the 100 000 character limit in Cyrillic is accepted as JSON (2 bytes a character)', async (t) => {
+    const store = mockPostMethods(t);
+    const content = 'ж'.repeat(100_000);
+    const res = await postJson(app.url, '/api/posts', 'POST', { title: 'Длинный пост', content }, token);
+    assert.equal(res.status, 201);
+    assert.equal((store.created?.content as string).length, 100_000);
   });
 });

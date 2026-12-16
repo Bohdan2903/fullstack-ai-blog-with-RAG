@@ -65,7 +65,7 @@ client/                   React + Vite app (separate package, own package.json)
   vite.config.ts          proxy /api and image files to PORT 5050
 ```
 
-Controllers and services follow the existing style: plain classes exported as singletons, errors mapped in one `handleError` per controller.
+Controllers and services follow the existing style: plain classes exported as singletons. Controllers throw `HttpError` (provider failures are `UpstreamError`, an `HttpError`), and the shared `errorHandler` answers them.
 
 Note: the code was first written as flat files at the root with an `ai/` folder. It now lives in feature modules under `src/` (`src/modules/posts/`, `src/modules/ai/` with `rag/`, `agent/` and `repos/` inside); `scripts/` and `eval/` stay at the root. The layers are unchanged.
 

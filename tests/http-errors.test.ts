@@ -66,7 +66,7 @@ describe('request errors', () => {
     assert.equal(array.status, 400);
     assert.deepEqual(await readJson(array), { message: 'The request body must be a JSON object' });
     assert.deepEqual(await readJson(await send('{"email": ')), { message: 'Invalid JSON body' });
-    const big = await send(JSON.stringify({ email: 'a@b.co', password: 'x'.repeat(200_000) }));
+    const big = await send(JSON.stringify({ email: 'a@b.co', password: 'x'.repeat(600_000) }));
     assert.equal(big.status, 413);
     assert.deepEqual(await readJson(big), { message: 'Request body is too large' });
   });

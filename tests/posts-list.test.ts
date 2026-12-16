@@ -113,8 +113,8 @@ describe('tags over HTTP', () => {
       updates.push(update.$set);
       return fakeMongoDoc({ _id: id, author: 'Ann', title: 'T', content: 'C', ...update.$set });
     });
-    await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), title: 'New' }, token);
-    await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), tags: [] }, token);
+    await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { title: 'New' }, token);
+    await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { tags: [] }, token);
     assert.equal('tags' in (updates[0] ?? {}), false);
     assert.deepEqual(updates[1]?.tags, []);
   });

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createPost, getPost, imageUrl, toError, updatePost } from '../api';
 import { ErrorBox, Loading } from '../components/Status';
 import { useAuth } from '../auth/useAuth';
-import { canEditPost } from '../auth/permissions';
+import { canEditPost, isLimitedUser } from '../auth/permissions';
 import { MAX_TAGS, parseTagInput, tagProblem } from '../tags';
 import type { Post } from '../types';
 
@@ -140,15 +140,19 @@ export default function PostForm() {
             </ul>
           )}
         </label>
-        <label>
-          Picture {isEdit && currentPicture && !file && <span className="meta">(leave empty to keep the current one)</span>}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <span className="meta">PNG, JPEG, GIF, WebP or AVIF, up to 5 MB</span>
-        </label>
+        {isLimitedUser(user) ? (
+          <p className="meta">Pictures can be added once your email is confirmed.</p>
+        ) : (
+          <label>
+            Picture {isEdit && currentPicture && !file && <span className="meta">(leave empty to keep the current one)</span>}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <span className="meta">PNG, JPEG, GIF, WebP or AVIF, up to 5 MB</span>
+          </label>
+        )}
         {shownPicture && <img className="preview" src={shownPicture} alt="" />}
 
         <div className="row">

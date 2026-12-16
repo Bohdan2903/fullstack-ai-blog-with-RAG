@@ -6,7 +6,7 @@ Errors common to every route:
 - Broken JSON: `400` "Invalid JSON body". JSON that is not an object (an array, a string): `400` "The request body must be a JSON object". Over 100 KB of JSON: `413` "Request body is too large".
 - A database that cannot be reached (PostgreSQL or MongoDB): `503` "The service is temporarily unavailable. Try again in a moment." with `Retry-After: 5`. Any other unexpected error: `500` "Internal server error". The details are only logged, as `[error] <METHOD> <path>: <description>` without query parameters, so no email, hash or token reaches the logs.
 - `401` from a protected route carries `WWW-Authenticate: Bearer` (no token) or `Bearer error="invalid_token"` (a token that is invalid or expired).
-Existing post endpoints are unchanged except `PUT /api/posts` (multipart support, see section 1).
+Post updates are `PUT /api/posts/:id` (JSON or multipart, see section 1).
 
 ## 0. Authentication and roles
 
@@ -16,17 +16,17 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 |---|---|---|---|---|
 | POST | `/api/auth/register` | `{ "email", "password", "name" }` | `201` `AuthResult` + refresh cookie | `400` validation, `409` email taken, `429` |
 | POST | `/api/auth/login` | `{ "email", "password" }` | `200` `AuthResult` + refresh cookie | `400` validation, `401` "Invalid email or password", `429` |
-| POST | `/api/auth/refresh` | - (refresh cookie) | `200` `AuthResult` + a new refresh cookie (rotation) | `401` missing, unknown or expired token (cookie cleared), `429` |
+| POST | `/api/auth/refresh` | - (refresh cookie) | `200` `AuthResult` + a new refresh cookie (rotation) | `401` missing, unknown, expired or already used token (cookie cleared), `429`. A used token presented again more than 30 s after its use revokes every token of that login (reuse detection); logout also ends the whole login |
 | POST | `/api/auth/logout` | - (refresh cookie) | `204`, the token is revoked and the cookie cleared | - |
 | GET | `/api/auth/me` | - (`Authorization: Bearer`) | `200` `User` | `401` |
 
 - `User` = `{ "id", "email", "name", "role", "emailVerified" }`. `AuthResult` = `{ "accessToken", "user": User }`.
-- **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`. Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
+- **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`, `ev` (email verified). Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
 - **Refresh token**: 32 random bytes in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 30 days). Only its SHA-256 hash is stored. Each refresh deletes the old token and issues a new one; logout deletes it. A client must not run two refreshes at once (one shared in-flight promise).
 - **Validation** (zod, every endpoint with a body): `400 { "message": "Invalid request body", "errors": [{ "field", "message" }] }`. Register: `email` a valid address (stored lower-cased), `password` 8 to 72 characters, `name` 1 to 50 characters after trimming. Login: `email` and `password` non-empty.
 - Registration always creates role `user`; a `role` in the body is ignored. The first admin is set with `npm run auth:make-admin -- <email>`.
 - Login answers the same `401` for an unknown email and a wrong password.
-- `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load.
+- `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load. `login` is also limited per email (`LOGIN_ATTEMPTS_PER_ACCOUNT` per 15 minutes, default 10, from any IPs): over it `429` "Too many login attempts for this account. Try again in N minutes." with `Retry-After`, the same whether or not the account exists. All rate limits and the mail cap are counted in MongoDB (`rate_limits`, TTL index), so they survive restarts and deploys; if MongoDB fails, requests are let through and the error is logged.
 - Missing or invalid access token on a protected route: `401 { "message": "Authentication required" }`. Logged in but not allowed: `403 { "message": "..." }`.
 
 ### 0.1 Email verification, password reset, Google sign-in
@@ -48,7 +48,7 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 
 ### 0.2 Admin (role `admin` only)
 
-Every route under `/api/admin` needs a login (`401`) and the `admin` role (`403` "You do not have permission to do this").
+Every route under `/api/admin` needs a login (`401`) and the `admin` role (`403` "You do not have permission to do this") The role is checked in the database on every request, so a demoted admin is refused at once, not when the access token expires.
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
@@ -93,20 +93,22 @@ Who may do what:
 | GET | `/api/posts?page=&limit=&tag=` | - | `200` `{ items: Post[], total, page, limit, pages }`, newest first. `page` from 1 (default 1), `limit` 1 to 50 (default 10); a page past the end has empty `items`. With `tag`, only posts that have it (normalized like below), and `total` counts only those | `400` invalid `page`/`limit`, repeated `tag`; `500` |
 | GET | `/api/posts/tags` | - | `200` `[{ "tag", "count" }]`, the 30 most used tags | `500` |
 | GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
-| PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `413`/`415` picture, `500` |
+| PUT | `/api/posts/:id` | JSON, or `multipart/form-data` with optional `picture` | `200` updated `Post` | `400` invalid, `404`, `413`/`415` picture, `500` |
+| PUT | `/api/posts` (deprecated) | the same with `_id` in the body; kept for one release for pages loaded before the change | as above | `400` no `_id` |
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
-| GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
+| GET | `/api/health` | - | `200` `{ "status": "ok", "mongo": "up", "postgres": "up" }`: MongoDB connected and PostgreSQL answers `select 1` within 3 s. Public, and wakes a suspended Neon compute | `503` with `"down"` on the failing one |
+| GET | `/api/health/live` | - | `200` `{ "status": "ok", "mongo": "up" }`, no database query (the Docker healthcheck) | `503` `{ "status": "unavailable", "mongo": "down" }` |
 
 `Post` = `{ _id, author, authorId?, title, content, tags, picture?, __v }`. `author` is the owner's display name at creation, `authorId` the owner's user id (absent on posts from before logins: admin-only). `picture` is a file name served at `/<picture>`.
 
 Behavior added by the AI feature:
-- After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
-- `PUT /api/posts` with `multipart/form-data`: the fields are the post fields and `_id`; `picture` is optional. Without a file, `picture` is unchanged.
+- After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed, in the background after the response (one job at a time, in order), so a new post shows up in search and AI answers a moment later. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
+- `PUT /api/posts/:id` with `multipart/form-data`: the fields are the post fields; `picture` is optional. Without a file, `picture` is unchanged.
 
 Hardening:
 - `tags`: a JSON array of strings, or a comma-separated string (multipart). Each tag is trimmed, lower-cased, loses a leading `#`, and spaces become dashes; empties and duplicates are dropped. At most 5 tags of letters, digits and dashes, up to 30 characters each, otherwise `400`. Sent: replaces the tags (`[]` or `""` clears them). Not sent: unchanged.
-- Only `title`, `content` (non-empty strings, at most 200 and 100000 characters) and `tags` are taken from the body, validated with zod: an empty, missing (on create) or non-text value is `400 { message: 'Invalid request body', errors: [{ field, message }] }`. `author`, `authorId`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored; the author is the logged-in user. `PUT` is a partial update of the fields sent; an admin's edit keeps the author. The ownership check (`403`) runs before an uploaded file is stored.
-- `picture` must be PNG, JPEG, GIF, WebP or AVIF (by its content type), at most 5 MB, one file. Otherwise `415` or `413` with a message, and nothing is stored. The stored name is a UUID with an extension chosen by the server, never the client's file name.
+- Only `title`, `content` (non-empty strings, at most 200 and 100000 characters) and `tags` are taken from the body, validated with zod: an empty, missing (on create) or non-text value is `400 { message: 'Invalid request body', errors: [{ field, message }] }`. `author`, `authorId`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored; the author is the logged-in user. `PUT` is a partial update of the fields sent; an admin's edit keeps the author. The ownership check (`403`) runs before an uploaded file is stored. An account with an unconfirmed email (admins excepted) cannot add a picture (`403` "Confirm your email to add pictures to posts.", checked before anything is stored) and may create `UNVERIFIED_POSTS_PER_DAY` posts per UTC day (default 3; over it `429` with `Retry-After`); edits without a picture are allowed.
+- `picture` must be PNG, JPEG, GIF, WebP or AVIF, at most 5 MB and 50 megapixels, one file. The server decodes it and encodes it again: the type comes from the decoded content (not the client's content type or file name), EXIF/GPS and other metadata are dropped after applying the orientation, sides are scaled down to at most 2000 px, and AVIF is stored as WebP. Anything else is `415` or `413` with a message, and nothing is stored. The stored name is a UUID with an extension chosen by the server.
 - Replacing a picture deletes the old file; deleting a post deletes its picture. A failed write deletes the file it uploaded.
 - Files under `/` are served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
 - A `500` always says "Internal server error"; the detail is only logged. Malformed JSON → `400` "Invalid JSON body". An unknown `/api` route → `404` JSON.
@@ -115,7 +117,7 @@ Hardening:
 
 Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "message": "AI features are not configured" }` when the selected provider has no key (`ANTHROPIC_API_KEY` for `LLM_PROVIDER=anthropic`, `GEMINI_API_KEY` for `gemini`). `GET /search` and the saved-chat routes (2.6) work without a key.
 
-Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. In-memory, per process.
+Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. Counted in MongoDB, so a deploy does not reset it.
 
 Spending guards on the same four routes, checked in this order before any model call (search and saved chats are never guarded):
 0. Login: `401` "Authentication required" without a valid access token.
@@ -124,6 +126,7 @@ Spending guards on the same four routes, checked in this order before any model 
 3. Provider cooldown: after the provider answered `429`, the routes answer `429` themselves for `AI_QUOTA_COOLDOWN_SECONDS` (default 300), with `Retry-After`, without calling the provider.
 4. Per-IP rate limit (above).
 5. Per-user daily limit: at most `AI_USER_DAILY_LIMIT` requests per UTC day for one user (default 30, `0` = off), counted in `ai_usage` under `<day>:user:<userId>`. Over it: `429` "You have used today's AI requests for your account. Try again tomorrow; posts and search still work." with `Retry-After`.
+   An account with an unconfirmed email (the access token's `ev` claim is false; admins excepted) gets `AI_UNVERIFIED_DAILY_LIMIT` (default 3) instead, and all such accounts together at most `AI_UNVERIFIED_POOL_DAILY_LIMIT` (default 30, key `<day>:unverified`). Over them: `429` with `Retry-After` and a message saying that confirming the email lifts the limit.
 6. Daily limit: at most `AI_DAILY_LIMIT` requests per UTC day for the whole app (default 200, `0` = off), counted atomically in MongoDB (`ai_usage`, one document per day). Over it: `429` "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work." with `Retry-After` until the next UTC midnight. A request refused by an earlier guard is not counted.
 
 A client that disconnects (closed tab, Stop button) aborts the run: no further model calls, and the turn is not saved.
@@ -188,7 +191,7 @@ Chunk types the server emits (all part types are AI SDK UI message chunks):
 | `error` | error text, stream ends |
 | `finish` | message finished |
 
-Tool names used by the agent: `search_posts`, `get_post`, `posts_by_author`, `list_posts`. In the UI message, tool parts are typed `tool-<name>`.
+Tool names used by the agent: `search_posts`, `get_post`, `posts_by_author`, `list_posts`. Tool output names each post's author with its user id when it has one; `posts_by_author` takes `authorId` (exactly one user) or a name (every author using it). In the UI message, tool parts are typed `tool-<name>`.
 
 Errors before the stream starts: `400` (bad body), `503` (no key). Errors after the stream starts are sent as `error` chunks with a safe text: the rate-limit or busy message above, or "The answer could not be generated.".
 
@@ -222,19 +225,19 @@ Errors: `400` invalid id; `404`; `502`; `503`.
 
 ### 2.5 `GET /api/ai/search`
 
-Semantic search over chunks, no LLM. Used by the UI and the eval harness.
+Semantic search over chunks, no LLM. Used by the UI and the eval harness. Public, but limited to `AI_SEARCH_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 30; over it `429` "Too many searches. Wait a minute and try again." with `Retry-After`), since each request embeds the query on the CPU.
 
 Query parameters
 - `q`: string, required, 1 to 500 characters.
 - `limit`: integer, optional, 1 to 10, default `RAG_TOP_K` (4).
-- `author`: string, optional, pre-filter.
+- `authorId`: string, optional, pre-filter by the author's user id (letters, digits, `_`, `-`; otherwise `400`). Not by display name: names are neither unique nor protected, so a name filter could be matched by anyone using it.
 
 Response `200`
 ```json
 {
   "query": "vector index dimensions",
   "hits": [
-    { "postId": "65f0c1…", "title": "Vector search basics", "author": "Ada", "score": 0.82, "snippet": "…numDimensions must equal the embedding size…" }
+    { "postId": "65f0c1…", "title": "Vector search basics", "author": "Ada", "authorId": "1a92…", "score": 0.82, "snippet": "…numDimensions must equal the embedding size…" }
   ]
 }
 ```
@@ -300,7 +303,7 @@ Errors: `400` invalid id; `404` unknown thread; `500`.
 
 ### 4.1 `posts` (existing)
 
-`{ author: String (required), title: String (required), content: String (required), picture: String }`
+`{ author: String (required), authorId: String, title: String (required), content: String (required), picture: String, tags: [String], createdAt: Date, updatedAt: Date }`. `createdAt`/`updatedAt` are set by Mongoose; posts from before them get both from their ObjectId with `npm run posts:backfill-dates` (once, idempotent).
 
 ### 4.2 `post_chunks` (new)
 
@@ -312,12 +315,13 @@ One document per chunk.
   "postId": "65f0c1… (string of the post _id)",
   "title": "Vector search basics",
   "author": "Ada",
+  "authorId": "1a92… (the owner's user id; null for legacy posts)",
   "chunkIndex": 0,
   "text": "chunk text …",
   "embedding": [0.012, -0.034, "… 384 numbers in total"]
 }
 ```
-- `postId` is stored as a string (for the vector filter).
+- `postId` is stored as a string (for the vector filter). `authorId` is the filter field for the author; chunks indexed before it existed get it from `npm run ai:reindex`.
 - `embedding` is a `number[384]`, normalized.
 
 Indexes
@@ -327,7 +331,7 @@ Indexes
   "fields": [
     { "type": "vector", "path": "embedding", "numDimensions": 384, "similarity": "cosine" },
     { "type": "filter", "path": "postId" },
-    { "type": "filter", "path": "author" }
+    { "type": "filter", "path": "authorId" }
   ]
 }
 ```
@@ -360,6 +364,6 @@ Indexes
 | `/` | posts list, create button |
 | `/posts/new` | create form with picture upload |
 | `/posts/:id` | post page, Summarize and Suggest tags |
-| `/posts/:id/edit` | edit form with picture upload (multipart `PUT /api/posts`) |
+| `/posts/:id/edit` | edit form with picture upload (multipart `PUT /api/posts/:id`) |
 | `/ask` | "Ask the blog": a new chat (`useChat` to `/api/ai/chat`), sidebar with saved chats |
 | `/ask/:threadId` | a saved chat, loaded from `GET /api/ai/threads/:id`; a new chat switches to this URL after its first answer |

@@ -30,7 +30,7 @@ export class AtlasVectorStore implements VectorStore {
     await this.collection.deleteMany({});
   }
 
-  async search(queryVector: number[], { k = 4, author }: VectorSearchOptions = {}): Promise<ChunkHit[]> {
+  async search(queryVector: number[], { k = 4, authorId }: VectorSearchOptions = {}): Promise<ChunkHit[]> {
     const vectorSearch: Document = {
       index: this.indexName,
       path: 'embedding',
@@ -38,7 +38,8 @@ export class AtlasVectorStore implements VectorStore {
       numCandidates: Math.max(k * 20, 100),
       limit: k,
     };
-    if (author) vectorSearch.filter = { author };
+    // authorId must be a filter field of the index (scripts/create-index.ts).
+    if (authorId) vectorSearch.filter = { authorId };
     const pipeline = [
       { $vectorSearch: vectorSearch },
       {
@@ -47,6 +48,7 @@ export class AtlasVectorStore implements VectorStore {
           postId: 1,
           title: 1,
           author: 1,
+          authorId: 1,
           chunkIndex: 1,
           text: 1,
           score: { $meta: 'vectorSearchScore' },
@@ -82,13 +84,14 @@ export class MemoryVectorStore implements VectorStore {
     return this.records.length;
   }
 
-  async search(queryVector: number[], { k = 4, author }: VectorSearchOptions = {}): Promise<ChunkHit[]> {
+  async search(queryVector: number[], { k = 4, authorId }: VectorSearchOptions = {}): Promise<ChunkHit[]> {
     return this.records
-      .filter((r) => !author || r.author === author)
+      .filter((r) => !authorId || r.authorId === authorId)
       .map((r) => ({
         postId: r.postId,
         title: r.title,
         author: r.author,
+        authorId: r.authorId ?? null,
         chunkIndex: r.chunkIndex,
         text: r.text,
         score: dot(queryVector, r.embedding), // embeddings are normalized, so dot == cosine

@@ -38,13 +38,20 @@ export const createPostSchema = z.object({
   tags: tags.optional(),
 });
 
-// Partial update: only the fields that are sent change. `_id` says which post.
+// Partial update: only the fields that are sent change. The post is the one in the path
+// (PUT /api/posts/:id); an `_id` in the body is dropped like any unknown field.
 export const updatePostSchema = z.object({
-  _id: z.string({ error: 'id not provided' }).trim().min(1, 'id not provided'),
   title: title.optional(),
   content: content.optional(),
   tags: tags.optional(),
 });
 
+// The old form, PUT /api/posts with `_id` in the body, kept for one release so pages loaded before
+// the deploy can still save. Remove it with the next release.
+export const legacyUpdatePostSchema = updatePostSchema.extend({
+  _id: z.string({ error: 'id not provided' }).trim().min(1, 'id not provided'),
+});
+
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
+export type LegacyUpdatePostInput = z.infer<typeof legacyUpdatePostSchema>;

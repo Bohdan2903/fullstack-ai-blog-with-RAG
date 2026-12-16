@@ -154,3 +154,15 @@ describe('cooldown after a provider 429', () => {
     assert.equal(chat.calls.length, callsAfterChat, 'the provider was not called again');
   });
 });
+
+describe('AI_SEARCH_RATE_LIMIT_PER_MINUTE', () => {
+  test('search is public but limited per client IP; model routes have their own window', async () => {
+    await start({ AI_SEARCH_RATE_LIMIT_PER_MINUTE: '2' });
+    assert.equal((await search()).status, 200);
+    assert.equal((await search()).status, 200);
+    const refused = await search();
+    assert.equal(refused.status, 429);
+    assert.ok(Number(refused.headers.get('retry-after')) > 0);
+    assert.equal((await ask()).status, 200);
+  });
+});
