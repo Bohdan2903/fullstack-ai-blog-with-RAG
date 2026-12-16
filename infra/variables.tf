@@ -15,6 +15,17 @@ variable "github_repo" {
   default     = "Bohdan2903/node-js-ai-rag"
 }
 
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    Start of the "sub" claim in GitHub's OIDC tokens for this repository. The repository uses
+    immutable subjects (owner and repo ids next to the names, so a renamed or re-created repo with
+    the same name cannot deploy). Look it up with:
+    curl https://api.github.com/repos/<owner>/<repo>/actions/oidc/customization/sub
+  EOT
+  type        = string
+  default     = "repo:Bohdan2903@60233721/node-js-ai-rag@1497748697"
+}
+
 variable "deploy_branch" {
   description = "Only workflows running on this branch can assume the deploy role."
   type        = string
