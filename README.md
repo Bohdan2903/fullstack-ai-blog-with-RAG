@@ -12,7 +12,7 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 | Layer | Technologies |
 |---|---|
 | Backend | Node.js 22 (runs TypeScript directly, no build step) · Express 5 · Mongoose · MongoDB Atlas · zod |
-| Auth | PostgreSQL (Neon) · Drizzle ORM and migrations · JWT (jose) · bcrypt · httpOnly refresh cookie · PGlite for tests and local runs |
+| Auth | PostgreSQL (Neon) · Drizzle ORM and migrations · JWT (jose) · bcrypt · Google sign-in (OpenID Connect, PKCE) · mail via nodemailer (Gmail SMTP) · httpOnly refresh cookie · PGlite for tests and local runs |
 | AI | LangGraph.js · LangChain.js · Vercel AI SDK 7 · Claude Opus 5.5 or Gemini (`LLM_PROVIDER`) · local embeddings with Transformers.js · Atlas Vector Search |
 | Frontend | React 19 · TypeScript · Vite · React Router · AI SDK `useChat` |
 | Quality | TypeScript 7 (`strict`) · `node:test` offline tests · offline RAG eval (hit rate at k, MRR) |
@@ -22,6 +22,8 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 
 **Users and roles**
 - Sign-up, login, logout; roles `user` and `admin` (`npm run auth:make-admin -- <email>`)
+- Email verification and password reset by mail: single-use links (only a hash stored), the same answer for unknown emails, one mail a minute per user
+- Sign in with Google (OpenID Connect: authorization code with PKCE, `state`, `nonce`, ID token checked against Google's keys); links to an existing account only through a verified email
 - Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL
 - Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
 - Request bodies validated with zod: `400` with a message per field
@@ -140,10 +142,13 @@ src/
   shared/
     http/                   # HttpError, the JSON error handler / 404, zod body validation, rate limit
     storage/                # FileStorage interface + LocalDiskStorage (an S3 storage plugs in here)
+    mail/                   # Mailer interface: SMTP (nodemailer), console, memory
   modules/
     auth/                   # auth.routes, controller, service, middleware (requireAuth, requireRole),
                             # tokens (JWT), passwords (bcrypt), schemas (zod)
-      db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations                  # posts.routes, posts.controller, posts.service, post.model (Mongoose),
+                            # accountMail.service (verify, reset), google + googleAuth.service
+      db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations
+    posts/                  # posts.routes, posts.controller, posts.service, post.model (Mongoose),
                             # files.service (picture validation and naming, uses FileStorage)
     ai/                     # ai.routes, ai.controller, ai.service, rateLimit, config, errors,
                             # container (dependency injection)
@@ -249,6 +254,11 @@ aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_UR
 aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GEMINI_API_KEY --value '...'
 aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DATABASE_URL --value 'postgres://...?sslmode=require'
 aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/JWT_SECRET --value "$(openssl rand -base64 48)"
+# optional: mail (Gmail app password) and Google sign-in; without them these features are off
+aws ssm put-parameter --overwrite --type String       --name /posts-ai/env/SMTP_USER --value '<gmail address>'
+aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/SMTP_PASS --value '<app password>'
+aws ssm put-parameter --overwrite --type String       --name /posts-ai/env/GOOGLE_CLIENT_ID --value '...apps.googleusercontent.com'
+aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GOOGLE_CLIENT_SECRET --value '...'
 # add the public_ip output to MongoDB Atlas > Network Access, then push to master
 ```
 
@@ -276,6 +286,10 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `BCRYPT_COST` | no | `12` | bcrypt work factor (4 to 15) |
 | `REFRESH_TOKEN_DAYS` | no | `30` | Refresh token lifetime |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Register and login per client IP per minute (refresh: six times that, since the client refreshes on every page load); `0` turns it off |
+| `APP_URL` | in production, for mail and Google | `http://localhost:5173` | The site's public origin: links in mails and the Google redirect URI. Terraform sets it in production |
+| `SMTP_USER`, `SMTP_PASS` | no | - | Outgoing mail (Gmail: the address and an app password). Without them a dev server prints mails to the console and a production server has mail off |
+| `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | no | `smtp.gmail.com`, `465`, `SMTP_USER` | Another SMTP server, or a sender name |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | - | Google sign-in (OAuth client, redirect URI `<APP_URL>/api/auth/google/callback`). Without them the button is hidden |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
 | `LLM_PROVIDER` | no | `anthropic` | `anthropic` (Claude) or `gemini` |
 | `ANTHROPIC_API_KEY` | with `anthropic` | - | Anthropic API key. Without the selected provider's key the AI routes return `503` |
@@ -328,6 +342,12 @@ Reading posts and semantic search are public. Writing posts and every route that
 | POST | `/auth/refresh` | Uses the cookie, rotates it, returns a new `{ accessToken, user }` |
 | POST | `/auth/logout` | Revokes the refresh token, clears the cookie (`204`) |
 | GET | `/auth/me` | The current user |
+| GET | `/auth/options` | `{ google, email }`: which sign-in features the server has configured |
+| POST | `/auth/verify-email` | `{ token }` from the mail link → the user, now verified |
+| POST | `/auth/resend-verification` | A new verification mail (login, one a minute) |
+| POST | `/auth/forgot-password` | `{ email }` → `202`, the same whether or not the account exists |
+| POST | `/auth/reset-password` | `{ token, password }` → `204`, every session ends |
+| GET | `/auth/google` → `/auth/google/callback` | Google sign-in (page navigations, not fetch) |
 
 `GET /health` returns `200 {"status":"ok","db":"up"}` while MongoDB is connected and `503` otherwise. Docker and deploy checks use it.
 

@@ -177,7 +177,7 @@ Rules:
 
 ## 5. Testing layout
 
-- `tests/` (TypeScript, `node:test`, no database and no LLM calls): `posts` (CRUD, index sync, uploads, errors, health), `posts-list` (tags, pagination), `ai-http` (AI routes, provider error mapping), `usage-guard` (spending guards), `agent` (graph paths, citations, memory, step limit, retrieval), `chat-stream` (UI message stream, abort), `threads` (saved chats, isolation between users), `auth` (register, login, refresh rotation, logout, token checks, on an in-memory PGlite with the real migrations), `providers` (provider selection, raw Claude and Gemini request bodies through a fake fetch). The app runs on an ephemeral port with fakes from `tests/fakes.ts`.
+- `tests/` (TypeScript, `node:test`, no database and no LLM calls): `posts` (CRUD, index sync, uploads, errors, health), `posts-list` (tags, pagination), `ai-http` (AI routes, provider error mapping), `usage-guard` (spending guards), `agent` (graph paths, citations, memory, step limit, retrieval), `chat-stream` (UI message stream, abort), `threads` (saved chats, isolation between users), `auth` (register, login, refresh rotation, logout, token checks, on an in-memory PGlite with the real migrations), `account-mail` (verification and reset links, memory mailer), `google-auth` (Google sign-in: the real client against a fake token endpoint and a local key set), `providers` (provider selection, raw Claude and Gemini request bodies through a fake fetch). The app runs on an ephemeral port with fakes from `tests/fakes.ts`.
 - Runner: `node --test`. No network, no MongoDB, no API key. 123 tests.
 - `npm run ai:eval` is a script, not a test, so it does not run in `npm test`.
 
