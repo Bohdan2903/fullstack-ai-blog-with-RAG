@@ -12,6 +12,7 @@ Existing post endpoints are unchanged except `PUT /api/posts` (multipart support
 | GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
 | PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `413`/`415` picture, `500` |
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
+| GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
 
 `Post` = `{ _id, author, title, content, picture?, __v }`. `picture` is a file name served at `/<picture>`.
 

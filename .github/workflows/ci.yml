@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+# Read-only token: CI only checks the code, it never writes to the repository.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run that is still going; runs on master always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  api-tests:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # Offline suites: no network, MongoDB or API keys needed.
+      - run: npm test
+
+  client-build:
+    name: Client build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-dist
+          path: client/dist
+          retention-days: 7
+
+  docker:
+    name: Docker images + smoke test
+    needs: [api-tests, client-build]
+    # arm64, like the t4g server: the smoke test covers the architecture that is deployed, and
+    # the deploy workflow reuses these cached layers.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    services:
+      # A plain MongoDB is enough to start the API and write posts. Vector search ($vectorSearch)
+      # needs Atlas, so search and the agent are covered by the offline tests instead.
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      API_IMAGE: posts-ai-api:ci
+      WEB_IMAGE: posts-ai-web:ci
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build API image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: ${{ env.API_IMAGE }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build web image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./client
+          load: true
+          tags: ${{ env.WEB_IMAGE }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Start containers
+        run: |
+          docker run -d --name api --network host \
+            -e DB_URL=mongodb://127.0.0.1:27017/ci \
+            -e PORT=5050 \
+            -e TRUST_PROXY=1 \
+            "$API_IMAGE"
+          docker run -d --name web --network host \
+            -e SITE_ADDRESS=:8080 \
+            -e API_UPSTREAM=127.0.0.1:5050 \
+            "$WEB_IMAGE"
+
+      - name: Wait for the API to become healthy
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5050/api/health; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "API did not become healthy in 60 s" >&2
+          exit 1
+
+      - name: Smoke test the API
+        run: |
+          set -euo pipefail
+          # A post write runs the indexer: chunking + the embedding model baked into the image.
+          curl -fsS -X POST http://127.0.0.1:5050/api/posts \
+            -H 'content-type: application/json' \
+            -d '{"author":"CI","title":"Smoke test","content":"Containers start, connect to MongoDB and embed posts."}'
+          echo
+          test "$(curl -fsS http://127.0.0.1:5050/api/posts | jq length)" -ge 1
+
+          chunks=$(docker exec "${{ job.services.mongo.id }}" \
+            mongosh ci --quiet --eval 'db.post_chunks.countDocuments()')
+          echo "post_chunks: $chunks"
+          test "$chunks" -ge 1
+
+      - name: Smoke test the web container
+        run: |
+          set -euo pipefail
+          # Read the body first: grep -q closing the pipe early would fail curl under pipefail.
+          page=$(curl -fsS http://127.0.0.1:8080/)
+          grep -q '<div id="root">' <<<"$page"
+          # SPA fallback for client-side routes, and the proxy to the API
+          page=$(curl -fsS http://127.0.0.1:8080/posts/some-id)
+          grep -q '<div id="root">' <<<"$page"
+          curl -fsS http://127.0.0.1:8080/api/health
+
+      - name: Container logs
+        if: always()
+        run: |
+          echo "::group::api"; docker logs api || true; echo "::endgroup::"
+          echo "::group::web"; docker logs web || true; echo "::endgroup::"
