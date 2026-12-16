@@ -7,7 +7,6 @@ import HttpError from '../../shared/http/HttpError.ts';
 import type { AuthUser } from '../auth/tokens.ts';
 import { isLimited, PICTURES_NEED_VERIFIED_EMAIL, UNVERIFIED_POSTS_LIMIT_REACHED, unverifiedPostsPerDay } from '../auth/access.ts';
 import { secondsUntilNextUtcDay } from '../ai/usageGuard.ts';
-import mongoose from 'mongoose';
 import type { CreatePostInput, UpdatePostInput } from './posts.schemas.ts';
 
 type Picture = UploadedFile | UploadedFile[] | undefined;
@@ -47,7 +46,7 @@ async function checkLimitedWriter(user: AuthUser, picture: Picture, creating: bo
   if (!creating || perDay === 0) return;
   const now = new Date();
   const dayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const today = await Post.countDocuments({ authorId: user.id, _id: { $gte: mongoose.Types.ObjectId.createFromTime(dayStart / 1000) } });
+  const today = await Post.countDocuments({ authorId: user.id, createdAt: { $gte: new Date(dayStart) } });
   if (today >= perDay) {
     throw new HttpError(429, UNVERIFIED_POSTS_LIMIT_REACHED, undefined, { 'Retry-After': String(secondsUntilNextUtcDay(now)) });
   }

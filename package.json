@@ -18,7 +18,8 @@
     "client": "npm --prefix client run dev",
     "db:generate": "drizzle-kit generate",
     "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts",
-    "env:push": "node scripts/env-push.ts"
+    "env:push": "node scripts/env-push.ts",
+    "posts:backfill-dates": "node --env-file-if-exists=.env scripts/backfill-post-dates.ts"
   },
   "keywords": [],
   "author": "",

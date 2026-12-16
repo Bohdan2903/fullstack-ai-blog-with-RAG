@@ -333,6 +333,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `npm start` | Start the server (`node src/index.ts`) |
 | `npm run typecheck` | Type-check the project with `tsc --noEmit` |
 | `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key (PostgreSQL runs in memory) |
+| `npm run posts:backfill-dates` | Once: gives posts from before `createdAt`/`updatedAt` both dates from their ObjectId; only posts without `createdAt`, so it is safe to repeat. Writes to the database in `DB_URL` |
 | `npm run db:generate` | Generate a SQL migration from `src/modules/auth/db/schema.ts` (drizzle-kit) |
 | `npm run auth:make-admin -- <email>` | Give a registered user the admin role (`--revoke` takes it back) |
 | `npm run ai:create-index` | Create the Atlas vector index and the `postId` index, wait until queryable |

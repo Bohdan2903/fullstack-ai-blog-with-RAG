@@ -301,7 +301,7 @@ Errors: `400` invalid id; `404` unknown thread; `500`.
 
 ### 4.1 `posts` (existing)
 
-`{ author: String (required), title: String (required), content: String (required), picture: String }`
+`{ author: String (required), authorId: String, title: String (required), content: String (required), picture: String, tags: [String], createdAt: Date, updatedAt: Date }`. `createdAt`/`updatedAt` are set by Mongoose; posts from before them get both from their ObjectId with `npm run posts:backfill-dates` (once, idempotent).
 
 ### 4.2 `post_chunks` (new)
 
