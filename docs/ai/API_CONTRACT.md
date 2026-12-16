@@ -1,6 +1,11 @@
 # API contract
 
 Base URL: `/api`. JSON in and out unless stated. Errors: `{ "message": "..." }`.
+
+Errors common to every route:
+- Broken JSON: `400` "Invalid JSON body". JSON that is not an object (an array, a string): `400` "The request body must be a JSON object". Over 100 KB of JSON: `413` "Request body is too large".
+- A database that cannot be reached (PostgreSQL or MongoDB): `503` "The service is temporarily unavailable. Try again in a moment." with `Retry-After: 5`. Any other unexpected error: `500` "Internal server error". The details are only logged, as `[error] <METHOD> <path>: <description>` without query parameters, so no email, hash or token reaches the logs.
+- `401` from a protected route carries `WWW-Authenticate: Bearer` (no token) or `Bearer error="invalid_token"` (a token that is invalid or expired).
 Existing post endpoints are unchanged except `PUT /api/posts` (multipart support, see section 1).
 
 ## 0. Authentication and roles

@@ -407,7 +407,7 @@ describe('error responses', () => {
     const res = await fetch(`${app.url}/api/posts`);
     assert.equal(res.status, 500);
     assert.deepEqual(await readJson(res), { message: 'Internal server error' });
-    assert.ok(errors.mock.calls.some((c) => String((c.arguments[0] as Error | undefined)?.message).includes('db-internal-7')));
+    assert.ok(errors.mock.calls.some((c) => /^\[error\] GET \/api\/posts: .*db-internal-7/.test(String(c.arguments[0]))));
   });
 
   test('malformed JSON returns 400 and an unknown /api route returns 404, both as JSON', async () => {

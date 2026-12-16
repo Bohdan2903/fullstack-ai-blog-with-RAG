@@ -4,6 +4,7 @@ import { createApp } from './app.ts';
 import { getAiDeps } from './modules/ai/container.ts';
 import { closeDb, initDb } from './modules/auth/db/index.ts';
 import { jwtSecret } from './modules/auth/auth.config.ts';
+import { describeError } from './shared/http/errorLog.ts';
 
 const DB_URL = process.env.DB_URL;
 const port = process.env.PORT || 5050;
@@ -63,6 +64,7 @@ async function startApp() {
 }
 
 startApp().catch((err: unknown) => {
-  console.error('Failed to start the app:', (err as Error).message);
+  // e.g. "Failed query: ... -> connect ECONNREFUSED [ECONNREFUSED]" for an unreachable PostgreSQL.
+  console.error(`Failed to start the app: ${describeError(err)}`);
   process.exit(1);
 });

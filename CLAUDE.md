@@ -10,6 +10,14 @@ The Gemini key in `.env` is the same free-tier key the live demo (https://bohdan
 - Do not call `/api/ai/ask`, `/api/ai/chat`, `/summary` or `/tags` on a local or the live server unless asked. `/api/health`, `/api/posts` and `/api/ai/search` (local embeddings) are free.
 - Note that a local server with `.env` shares the production MongoDB, including the `ai_usage` daily counter.
 
+## Never send real mail or use real Google sign-in during checks
+
+Sign-up, resend-verification and forgot-password send mail from the SMTP account in `.env` (Gmail). Test addresses bounce, and bounces and spam reports hurt the sender's reputation. Google sign-in uses the real OAuth client.
+
+- Anything that loads `.env` also runs with mail and Google blanked: `SMTP_USER= SMTP_PASS= GOOGLE_CLIENT_ID= GOOGLE_CLIENT_SECRET=` next to the blanked AI keys. Without SMTP a dev server prints the mail (with its link) to the console, which is all a check needs. `npm test` uses a memory mailer and a fake Google and is free.
+- Do not call `/api/auth/register`, `/resend-verification` or `/forgot-password` on the live server, and do not start a Google sign-in there, unless the user asks for that specific call.
+- A local server with `DATABASE_URL` from `.env` would write users to the production PostgreSQL: leave `DATABASE_URL` empty (`DATABASE_URL=`) so it uses the local PGlite.
+
 ## Code
 
 - Node 22.18+ runs the TypeScript directly: imports name `.ts` files, no enums, namespaces or constructor parameter properties. `npm run typecheck` and `npm test` must pass.

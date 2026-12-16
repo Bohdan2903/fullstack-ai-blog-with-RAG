@@ -1,5 +1,6 @@
 import type { CookieOptions, Request, Response } from 'express';
 import HttpError from '../../shared/http/HttpError.ts';
+import { describeError } from '../../shared/http/errorLog.ts';
 import AuthService, { type Session } from './auth.service.ts';
 import { REFRESH_COOKIE, REFRESH_COOKIE_PATH } from './auth.config.ts';
 import { currentUser } from './auth.middleware.ts';
@@ -46,7 +47,7 @@ function readGoogleFlow(req: Request): GoogleFlow | null {
 // Mail goes out after the response: a slow or failing SMTP server never slows down or fails the
 // request. Failures are logged without the mail's content (it holds a token).
 function inBackground(what: string, task: Promise<unknown>) {
-  task.catch((err: unknown) => console.error(`[mail] ${what} failed:`, err instanceof Error ? err.message : err));
+  task.catch((err: unknown) => console.error(`[mail] ${what} failed: ${describeError(err)}`));
 }
 
 const FORGOT_SENT = 'If an account exists for this email, we sent a link to reset the password.';
@@ -131,7 +132,7 @@ class AuthController {
       res.cookie(REFRESH_COOKIE, session.refreshToken, cookieOptions(session.refreshExpiresAt));
       res.redirect(302, flow.returnTo);
     } catch (err) {
-      fail(err instanceof Error ? err.message : String(err));
+      fail(describeError(err));
     }
   }
 

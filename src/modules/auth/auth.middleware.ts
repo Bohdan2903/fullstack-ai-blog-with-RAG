@@ -9,11 +9,13 @@ const bearer = (header: string | undefined) => {
 };
 
 // 401 unless the request carries a valid access token; sets req.user. Stateless: the token is
-// verified with the key, no database read.
-export const requireAuth: RequestHandler = async (req, _res, next) => {
+// verified with the key, no database read. The WWW-Authenticate header (RFC 6750) says whether a
+// token was missing or was sent but is invalid or expired; the client then refreshes the session.
+export const requireAuth: RequestHandler = async (req, res, next) => {
   const token = bearer(req.headers.authorization);
   const user = token ? await verifyAccessToken(token) : null;
   if (!user) {
+    res.set('WWW-Authenticate', token ? 'Bearer error="invalid_token"' : 'Bearer');
     next(new HttpError(401, 'Authentication required'));
     return;
   }
