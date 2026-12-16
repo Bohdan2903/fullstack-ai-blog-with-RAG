@@ -155,6 +155,8 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     await drainIndexing();
     assert.ok(chunksFor(id).length >= 2, `got ${chunksFor(id).length} chunks`);
     for (const c of chunksFor(id)) assert.equal(c.embedding.length, 384);
+    // The author filter of the RAG (by user id) needs the owner on every chunk.
+    for (const c of chunksFor(id)) assert.equal(c.authorId, ALICE.id);
 
     const before = chunksFor(id).length;
     const shortContent = 'Short note about basil.';

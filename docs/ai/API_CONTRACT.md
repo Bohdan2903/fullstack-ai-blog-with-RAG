@@ -96,7 +96,8 @@ Who may do what:
 | PUT | `/api/posts/:id` | JSON, or `multipart/form-data` with optional `picture` | `200` updated `Post` | `400` invalid, `404`, `413`/`415` picture, `500` |
 | PUT | `/api/posts` (deprecated) | the same with `_id` in the body; kept for one release for pages loaded before the change | as above | `400` no `_id` |
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
-| GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
+| GET | `/api/health` | - | `200` `{ "status": "ok", "mongo": "up", "postgres": "up" }`: MongoDB connected and PostgreSQL answers `select 1` within 3 s. Public, and wakes a suspended Neon compute | `503` with `"down"` on the failing one |
+| GET | `/api/health/live` | - | `200` `{ "status": "ok", "mongo": "up" }`, no database query (the Docker healthcheck) | `503` `{ "status": "unavailable", "mongo": "down" }` |
 
 `Post` = `{ _id, author, authorId?, title, content, tags, picture?, __v }`. `author` is the owner's display name at creation, `authorId` the owner's user id (absent on posts from before logins: admin-only). `picture` is a file name served at `/<picture>`.
 

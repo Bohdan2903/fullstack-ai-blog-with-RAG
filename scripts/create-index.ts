@@ -31,11 +31,16 @@ async function main() {
         { type: 'filter', path: 'authorId' },
       ],
     };
-    const [found] = (await coll.listSearchIndexes(cfg.vectorIndex).toArray()) as { latestDefinition?: unknown }[];
+    type Field = { type?: string; path?: string; numDimensions?: number; similarity?: string };
+    const [found] = (await coll.listSearchIndexes(cfg.vectorIndex).toArray()) as { latestDefinition?: { fields?: Field[] } }[];
+    // Compared field by field: Atlas may return the definition with its keys in another order.
+    const key = (f: Field) => [f.type, f.path, f.numDimensions ?? '', f.similarity ?? ''].join(':');
+    const wanted = definition.fields.map(key).sort().join('|');
+    const current = (found?.latestDefinition?.fields ?? []).map(key).sort().join('|');
     if (!found) {
       await coll.createSearchIndex({ name: cfg.vectorIndex, type: 'vectorSearch', definition });
       console.log(`Vector index "${cfg.vectorIndex}" requested (${cfg.embeddingDims} dimensions, cosine).`);
-    } else if (JSON.stringify(found.latestDefinition) !== JSON.stringify(definition)) {
+    } else if (current !== wanted) {
       await coll.updateSearchIndex(cfg.vectorIndex, definition);
       console.log(`Vector index "${cfg.vectorIndex}" update requested (filters: postId, authorId).`);
     } else {
