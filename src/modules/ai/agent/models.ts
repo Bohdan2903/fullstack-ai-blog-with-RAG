@@ -1,6 +1,21 @@
 import { ChatAnthropic } from '@langchain/anthropic';
+import type { AnthropicInput } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { getConfig } from '../config.ts';
+
+export type Effort = 'low' | 'medium' | 'high';
+
+export interface ChatModelOptions {
+  effort?: Effort;
+  // A seam for tests (e.g. a fetch that records the request body); Anthropic only.
+  clientOptions?: AnthropicInput['clientOptions'];
+}
+
+// What the graph needs from a chat model: a LangChain chat model (invoke, bindTools,
+// withStructuredOutput). Tests pass scripted fakes with the same methods.
+export type ChatModel = BaseChatModel;
+export type ChatModelFactory = (options?: ChatModelOptions) => ChatModel;
 
 // LangChain chat model for the selected provider (LLM_PROVIDER). One instance per call: cheap to
 // build, and it reads the key at request time. The graph only uses invoke, bindTools and
@@ -9,9 +24,7 @@ import { getConfig } from '../config.ts';
 // Claude Opus 5.5 rules (see docs/ai/TECH_NOTES.md): no temperature/topP/topK, no thinking option,
 // no forced tool_choice; depth is set with outputConfig.effort.
 // Gemini: effort has no equivalent and is ignored; structured output uses responseSchema.
-//
-// clientOptions is a seam for tests (e.g. a fetch that records the request body); Anthropic only.
-export function createChatModel({ effort = 'medium', clientOptions } = {}) {
+export const createChatModel: ChatModelFactory = ({ effort = 'medium', clientOptions } = {}) => {
   const cfg = getConfig();
   if (cfg.provider === 'gemini') {
     return new ChatGoogleGenerativeAI({
@@ -31,4 +44,4 @@ export function createChatModel({ effort = 'medium', clientOptions } = {}) {
     maxRetries: 2,
     ...(clientOptions ? { clientOptions } : {}),
   });
-}
+};

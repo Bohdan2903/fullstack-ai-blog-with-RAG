@@ -1,27 +1,28 @@
+import type { Request, Response } from 'express';
 import { pipeUIMessageStreamToResponse } from 'ai';
-import AiService, { UpstreamError } from './ai.service.js';
-import { getAiDeps } from './container.js';
+import AiService, { UpstreamError } from './ai.service.ts';
+import { getAiDeps } from './container.ts';
 import { getConfig } from './config.ts';
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 // Thread ids come from the client (crypto.randomUUID); letters, digits, - and _ only.
 const THREAD_ID = /^[\w-]{1,100}$/;
 
-function handleError(res, err) {
+function handleError(res: Response, err: unknown) {
   if (err instanceof UpstreamError) {
-    if (err.status !== 502) console.error('AI provider error:', err.cause?.message ?? err.message);
+    if (err.status !== 502) console.error('AI provider error:', err.cause instanceof Error ? err.cause.message : err.message);
     return res.status(err.status).json({ message: err.message });
   }
   console.error(err);
   return res.status(500).json({ message: 'Internal server error' });
 }
 
-const badRequest = (res, message) => res.status(400).json({ message });
+const badRequest = (res: Response, message: string) => res.status(400).json({ message });
 
 // Aborts when the client goes away before the response is complete (closed tab, Stop button), so
 // the graph makes no more model calls. Listens on `res`, not `req`: the request emits "close" as
 // soon as its body has been read.
-function abortOnClose(res) {
+function abortOnClose(res: Response): AbortSignal {
   const controller = new AbortController();
   res.on('close', () => {
     if (!res.writableFinished) controller.abort();
@@ -30,14 +31,21 @@ function abortOnClose(res) {
 }
 
 // Text of the last user message. The server uses only this; earlier turns come from thread memory.
-function lastUserText(messages) {
+// The body is untrusted JSON, so every field is checked before use.
+type IncomingMessage = { role?: unknown; content?: unknown; parts?: unknown };
+type TextPart = { type: 'text'; text: string };
+const isTextPart = (p: unknown): p is TextPart =>
+  typeof p === 'object' && p !== null && (p as TextPart).type === 'text' && typeof (p as TextPart).text === 'string';
+
+function lastUserText(messages: unknown): string {
   if (!Array.isArray(messages)) return '';
   for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
+    const m = messages[i] as IncomingMessage | null | undefined;
     if (m?.role !== 'user') continue;
     if (typeof m.content === 'string') return m.content.trim();
-    return (m.parts ?? [])
-      .filter((p) => p?.type === 'text' && typeof p.text === 'string')
+    const parts: unknown[] = Array.isArray(m.parts) ? m.parts : [];
+    return parts
+      .filter(isTextPart)
       .map((p) => p.text)
       .join('')
       .trim();
@@ -45,8 +53,10 @@ function lastUserText(messages) {
   return '';
 }
 
+type IdParams = { id: string };
+
 class AiController {
-  async ask(req, res) {
+  async ask(req: Request, res: Response) {
     try {
       const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
       if (question.length < 1 || question.length > 1000) {
@@ -63,7 +73,7 @@ class AiController {
     }
   }
 
-  async chat(req, res) {
+  async chat(req: Request, res: Response) {
     try {
       const { threadId } = req.body ?? {};
       if (typeof threadId !== 'string' || !THREAD_ID.test(threadId)) {
@@ -85,7 +95,7 @@ class AiController {
     }
   }
 
-  async listThreads(req, res) {
+  async listThreads(_req: Request, res: Response) {
     try {
       return res.json(await AiService.listThreads());
     } catch (err) {
@@ -93,7 +103,7 @@ class AiController {
     }
   }
 
-  async getThread(req, res) {
+  async getThread(req: Request<IdParams>, res: Response) {
     try {
       const { id } = req.params;
       if (!THREAD_ID.test(id)) return badRequest(res, 'invalid thread id');
@@ -105,7 +115,7 @@ class AiController {
     }
   }
 
-  async deleteThread(req, res) {
+  async deleteThread(req: Request<IdParams>, res: Response) {
     try {
       const { id } = req.params;
       if (!THREAD_ID.test(id)) return badRequest(res, 'invalid thread id');
@@ -117,7 +127,7 @@ class AiController {
     }
   }
 
-  async summary(req, res) {
+  async summary(req: Request<IdParams>, res: Response) {
     try {
       const { id } = req.params;
       if (!OBJECT_ID.test(id)) return badRequest(res, 'invalid id');
@@ -130,7 +140,7 @@ class AiController {
     }
   }
 
-  async tags(req, res) {
+  async tags(req: Request<IdParams>, res: Response) {
     try {
       const { id } = req.params;
       if (!OBJECT_ID.test(id)) return badRequest(res, 'invalid id');
@@ -143,7 +153,7 @@ class AiController {
     }
   }
 
-  async search(req, res) {
+  async search(req: Request, res: Response) {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       if (q.length < 1 || q.length > 500) return badRequest(res, 'q must be 1 to 500 characters');

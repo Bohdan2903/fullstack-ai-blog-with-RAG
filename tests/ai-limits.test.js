@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MemorySaver } from '@langchain/langgraph';
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
-import { recentHistory } from '../src/modules/ai/agent/graph.js';
+import { recentHistory } from '../src/modules/ai/agent/graph.ts';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
 import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson } from './fakes.js';
 

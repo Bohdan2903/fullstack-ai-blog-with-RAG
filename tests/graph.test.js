@@ -2,8 +2,8 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemorySaver } from '@langchain/langgraph';
 import { ToolMessage } from '@langchain/core/messages';
-import { buildGraph, turnInput, keepValidCitations } from '../src/modules/ai/agent/graph.js';
-import { NOT_FOUND_ANSWER } from '../src/modules/ai/agent/prompts.js';
+import { buildGraph, turnInput, keepValidCitations } from '../src/modules/ai/agent/graph.ts';
+import { NOT_FOUND_ANSWER } from '../src/modules/ai/agent/prompts.ts';
 import { scriptedChat, standardScript, memoryWorld, baseEnv, textOfMessage } from './fakes.js';
 
 const POSTS = [

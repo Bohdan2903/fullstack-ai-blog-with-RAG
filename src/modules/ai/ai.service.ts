@@ -1,22 +1,25 @@
-import { getAiDeps } from './container.js';
-import { buildGraph, turnInput } from './agent/graph.js';
-import { createChatUIStream } from './agent/stream.js';
-import { summarizePost, suggestTags } from './agent/actions.js';
+import { getAiDeps } from './container.ts';
+import { buildGraph, turnInput } from './agent/graph.ts';
+import { createChatUIStream } from './agent/stream.ts';
+import { summarizePost, suggestTags } from './agent/actions.ts';
 import { createRetriever } from './rag/retriever.ts';
 import { getConfig } from './config.ts';
 import { classifyAiError } from './errors.ts';
 import { noteProviderStatus } from './usageGuard.ts';
+import type { PostView, Source, Turn } from './types.ts';
 
 // Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502.
 export class UpstreamError extends Error {
-  constructor(message, cause, status = 502) {
+  status: number;
+
+  constructor(message: string, cause: unknown, status = 502) {
     super(message, { cause });
     this.name = 'UpstreamError';
     this.status = status;
   }
 }
 
-const upstream = (err) => {
+const upstream = (err: unknown): UpstreamError => {
   if (err instanceof UpstreamError) return err;
   const { status, message } = classifyAiError(err);
   noteProviderStatus(status);
@@ -24,32 +27,32 @@ const upstream = (err) => {
 };
 
 // One log line per AI request: route, thread, steps and duration. No post content, no key.
-function logAi(route, { threadId, steps, startedAt }) {
+function logAi(route: string, { threadId, steps, startedAt }: { threadId?: string; steps?: number; startedAt: number }) {
   const ms = Date.now() - startedAt;
   console.log(`[ai] ${route} thread=${threadId ?? '-'} steps=${steps ?? '-'} ms=${ms}`);
 }
 
 // Saves a finished turn to the UI transcript. Best effort: a failure is logged and never fails
 // the answer the user already has.
-async function recordTurn(threadId, turn) {
+async function recordTurn(threadId: string | undefined, turn: { question: string; answer: string; sources: Source[] }) {
   if (!threadId || !turn.answer) return;
   try {
     await getAiDeps().threads.recordTurn(threadId, turn);
   } catch (err) {
-    console.error('[ai] saving chat transcript failed:', err.message);
+    console.error('[ai] saving chat transcript failed:', err instanceof Error ? err.message : err);
   }
 }
 
 // One transcript turn as two AI SDK UI messages, so useChat can show a saved chat as is.
-function turnToUIMessages(threadId, turn, i) {
+function turnToUIMessages(threadId: string, turn: Turn, i: number) {
   return [
-    { id: `${threadId}-u${i}`, role: 'user', parts: [{ type: 'text', text: turn.question }] },
+    { id: `${threadId}-u${i}`, role: 'user' as const, parts: [{ type: 'text' as const, text: turn.question }] },
     {
       id: `${threadId}-a${i}`,
-      role: 'assistant',
+      role: 'assistant' as const,
       parts: [
-        { type: 'text', text: turn.answer },
-        { type: 'data-sources', data: { sources: turn.sources } },
+        { type: 'text' as const, text: turn.answer },
+        { type: 'data-sources' as const, data: { sources: turn.sources } },
       ],
     },
   ];
@@ -58,9 +61,9 @@ function turnToUIMessages(threadId, turn, i) {
 class AiService {
   // Without a threadId the question is one-off: the graph runs without the checkpointer, so nothing
   // is stored for it. `signal` stops the run when the client disconnects.
-  async ask(question, threadId, { signal } = {}) {
+  async ask(question: string, threadId?: string, { signal }: { signal?: AbortSignal } = {}) {
     const startedAt = Date.now();
-    let state;
+    let state: { steps: number; answer: string; sources: Source[] };
     try {
       const graph = await buildGraph(getAiDeps(), { memory: Boolean(threadId) });
       const config = threadId ? { configurable: { thread_id: threadId }, signal } : { signal };
@@ -75,9 +78,9 @@ class AiService {
   }
 
   // Returns a UI message stream for one chat turn. Errors after this point become `error` chunks.
-  async chat(threadId, question, { signal } = {}) {
+  async chat(threadId: string, question: string, { signal }: { signal?: AbortSignal } = {}) {
     const startedAt = Date.now();
-    let graph;
+    let graph: Awaited<ReturnType<typeof buildGraph>>;
     try {
       graph = await buildGraph(getAiDeps());
     } catch (err) {
@@ -100,7 +103,7 @@ class AiService {
   }
 
   // A saved chat as UI messages, or null if the thread is unknown.
-  async getThread(threadId) {
+  async getThread(threadId: string) {
     const thread = await getAiDeps().threads.get(threadId);
     if (!thread) return null;
     return {
@@ -112,19 +115,19 @@ class AiService {
   }
 
   // Deletes the transcript and the agent's memory for the thread. True if the transcript existed.
-  async deleteThread(threadId) {
+  async deleteThread(threadId: string) {
     const deps = getAiDeps();
     const existed = await deps.threads.delete(threadId);
     try {
       const checkpointer = await deps.checkpointer;
       await checkpointer.deleteThread(threadId);
     } catch (err) {
-      console.error('[ai] deleting agent memory failed:', err.message);
+      console.error('[ai] deleting agent memory failed:', err instanceof Error ? err.message : err);
     }
     return existed;
   }
 
-  async summarize(post) {
+  async summarize(post: PostView) {
     try {
       return await summarizePost(post, { languageModel: getAiDeps().languageModel });
     } catch (err) {
@@ -132,7 +135,7 @@ class AiService {
     }
   }
 
-  async suggestTags(post) {
+  async suggestTags(post: PostView) {
     try {
       return await suggestTags(post, { languageModel: getAiDeps().languageModel });
     } catch (err) {
@@ -140,7 +143,7 @@ class AiService {
     }
   }
 
-  async search(query, { limit, author } = {}) {
+  async search(query: string, { limit, author }: { limit?: number; author?: string } = {}) {
     const deps = getAiDeps();
     const retriever = createRetriever({ vectorStore: deps.vectorStore, embeddings: deps.embeddings });
     const hits = await retriever.search(query, { k: limit ?? getConfig().topK, author });

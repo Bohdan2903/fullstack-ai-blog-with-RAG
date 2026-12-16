@@ -3,7 +3,7 @@
 // Writes to the remote cluster: run it yourself, not from an agent.
 import mongoose from 'mongoose';
 import Post from '../src/modules/posts/post.model.ts';
-import { getAiDeps } from '../src/modules/ai/container.js';
+import { getAiDeps } from '../src/modules/ai/container.ts';
 
 async function main() {
   if (!process.env.DB_URL) throw new Error('DB_URL is not set (see .env.example).');

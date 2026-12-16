@@ -1,5 +1,5 @@
-import express from 'express';
-import AiController from './ai.controller.js';
+import express, { type RequestHandler } from 'express';
+import AiController from './ai.controller.ts';
 import { isAiConfigured } from './config.ts';
 import { aiRateLimit } from './rateLimit.ts';
 import { aiEnabledGuard, dailyLimitGuard, providerCooldownGuard } from './usageGuard.ts';
@@ -8,12 +8,13 @@ const router = express.Router();
 
 // Every AI endpoint except search needs the selected provider's key (FR-23): ANTHROPIC_API_KEY,
 // or GEMINI_API_KEY with LLM_PROVIDER=gemini. Search works without it.
-function requireAiKey(req, res, next) {
+const requireAiKey: RequestHandler = (_req, res, next) => {
   if (!isAiConfigured()) {
-    return res.status(503).json({ message: 'AI features are not configured' });
+    res.status(503).json({ message: 'AI features are not configured' });
+    return;
   }
-  return next();
-}
+  next();
+};
 
 router.get('/search', AiController.search);
 // Saved chats need no model call, so no key either.

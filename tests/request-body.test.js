@@ -7,9 +7,9 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemorySaver } from '@langchain/langgraph';
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { createChatModel } from '../src/modules/ai/agent/models.js';
-import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';
-import { summarizePost, suggestTags } from '../src/modules/ai/agent/actions.js';
+import { createChatModel } from '../src/modules/ai/agent/models.ts';
+import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.ts';
+import { summarizePost, suggestTags } from '../src/modules/ai/agent/actions.ts';
 import { baseEnv, memoryWorld } from './fakes.js';
 
 const MODEL = 'claude-opus-5-5';

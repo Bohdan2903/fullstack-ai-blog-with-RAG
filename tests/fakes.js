@@ -8,7 +8,7 @@ import { RunnableLambda } from '@langchain/core/runnables';
 import { MockLanguageModelV4 } from 'ai/test';
 import mongoose from 'mongoose';
 import { createApp } from '../src/app.ts';
-import { setAiDeps, resetAiDeps } from '../src/modules/ai/container.js';
+import { setAiDeps, resetAiDeps } from '../src/modules/ai/container.ts';
 import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.ts';
 import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.ts';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';

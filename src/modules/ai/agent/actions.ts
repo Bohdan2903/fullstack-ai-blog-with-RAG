@@ -1,6 +1,9 @@
-import { generateText, Output } from 'ai';
+import { generateText, Output, type LanguageModel } from 'ai';
 import { z } from 'zod';
 import { getConfig } from '../config.ts';
+import type { PostView } from '../types.ts';
+
+type PostText = Pick<PostView, 'title' | 'author' | 'content'>;
 
 // One-shot actions with the Vercel AI SDK (native structured output, no forced tool choice).
 const SummarySchema = z.object({
@@ -13,7 +16,7 @@ const TagsSchema = z.object({
     .describe('3 to 6 lowercase tags, no spaces, hyphens allowed'),
 });
 
-function callOptions(model) {
+function callOptions(model: LanguageModel) {
   const cfg = getConfig();
   return {
     model,
@@ -24,14 +27,14 @@ function callOptions(model) {
     providerOptions: {
       anthropic: { effort: 'medium', structuredOutputMode: 'outputFormat', fallbacks: 'default' },
     },
-  };
+  } as const;
 }
 
-function postPrompt(post) {
+function postPrompt(post: PostText): string {
   return `Post title: ${post.title}\nAuthor: ${post.author}\n\n${post.content}`.slice(0, 12000);
 }
 
-export async function summarizePost(post, { languageModel }) {
+export async function summarizePost(post: PostText, { languageModel }: { languageModel: LanguageModel }): Promise<string> {
   const { output } = await generateText({
     ...callOptions(languageModel),
     output: Output.object({ schema: SummarySchema }),
@@ -42,7 +45,7 @@ export async function summarizePost(post, { languageModel }) {
   return output.summary.trim();
 }
 
-export async function suggestTags(post, { languageModel }) {
+export async function suggestTags(post: PostText, { languageModel }: { languageModel: LanguageModel }): Promise<string[]> {
   const { output } = await generateText({
     ...callOptions(languageModel),
     output: Output.object({ schema: TagsSchema }),

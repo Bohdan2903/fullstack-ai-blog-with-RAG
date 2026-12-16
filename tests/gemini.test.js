@@ -8,10 +8,10 @@ import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { getConfig, isAiConfigured } from '../src/modules/ai/config.ts';
-import { createChatModel } from '../src/modules/ai/agent/models.js';
-import { createLanguageModel } from '../src/modules/ai/agent/languageModel.js';
-import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';
-import { summarizePost, suggestTags } from '../src/modules/ai/agent/actions.js';
+import { createChatModel } from '../src/modules/ai/agent/models.ts';
+import { createLanguageModel } from '../src/modules/ai/agent/languageModel.ts';
+import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.ts';
+import { summarizePost, suggestTags } from '../src/modules/ai/agent/actions.ts';
 import { baseEnv, memoryWorld } from './fakes.js';
 
 const POSTS = [

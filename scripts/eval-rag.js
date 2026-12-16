@@ -18,8 +18,8 @@ import { MemoryVectorStore, AtlasVectorStore } from '../src/modules/ai/rag/vecto
 import { createIndexer } from '../src/modules/ai/rag/indexer.ts';
 import { createRetriever } from '../src/modules/ai/rag/retriever.ts';
 import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.ts';
-import { createChatModel } from '../src/modules/ai/agent/models.js';
-import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';
+import { createChatModel } from '../src/modules/ai/agent/models.ts';
+import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EVAL_DIR = path.join(ROOT, 'eval');

@@ -1,14 +1,18 @@
-import type { Collection, Document } from 'mongodb';
+import type { mongo } from 'mongoose';
 import type { ChunkHit, ChunkRecord, VectorSearchOptions, VectorStore } from '../types.ts';
+
+// The driver types bundled with mongoose (the collection comes from mongoose's connection).
+type Collection = mongo.Collection<mongo.Document>;
+type Document = mongo.Document;
 
 // Two implementations of VectorStore (types.ts): AtlasVectorStore (production, raw $vectorSearch
 // on the collection) and MemoryVectorStore (tests and the offline eval).
 
 export class AtlasVectorStore implements VectorStore {
-  collection: Collection<Document>;
+  collection: Collection;
   indexName: string;
 
-  constructor({ collection, indexName }: { collection: Collection<Document>; indexName: string }) {
+  constructor({ collection, indexName }: { collection: Collection; indexName: string }) {
     this.collection = collection;
     this.indexName = indexName;
   }

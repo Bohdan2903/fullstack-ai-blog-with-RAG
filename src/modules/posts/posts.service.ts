@@ -2,7 +2,7 @@ import type { UploadedFile } from 'express-fileupload';
 import Post, { type PostFields } from './post.model.ts';
 import FileService from './files.service.ts';
 import { normalizeTag, parseTags } from './tags.ts';
-import { getAiDeps } from '../ai/container.js';
+import { getAiDeps } from '../ai/container.ts';
 
 type Indexer = ReturnType<typeof getAiDeps>['indexer'];
 type Picture = UploadedFile | UploadedFile[] | undefined;
