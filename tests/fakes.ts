@@ -22,7 +22,8 @@ import { resetRateLimits } from '../src/modules/ai/rateLimit.ts';
 import { signAccessToken, type AuthUser } from '../src/modules/auth/tokens.ts';
 import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
 import { setDb } from '../src/modules/auth/db/index.ts';
-import { refreshTokens, users } from '../src/modules/auth/db/schema.ts';
+import { emailTokens, oauthAccounts, refreshTokens, users } from '../src/modules/auth/db/schema.ts';
+import { MemoryMailer, setMailer } from '../src/shared/mail/mailer.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
 
@@ -50,6 +51,15 @@ const AI_ENV_KEYS = [
   'AI_QUOTA_COOLDOWN_SECONDS',
   'AUTH_RATE_LIMIT_PER_MINUTE',
   'REFRESH_TOKEN_DAYS',
+  // Mail and Google: never the real ones in tests.
+  'APP_URL',
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'MAIL_FROM',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
 ];
 
 // Sets env values (undefined removes a key) and returns a function that restores the previous state.
@@ -110,6 +120,8 @@ export async function startDb(): Promise<DbHandle & { reset(): Promise<void> }> 
     ...handle,
     async reset() {
       await handle.db.delete(refreshTokens);
+      await handle.db.delete(emailTokens);
+      await handle.db.delete(oauthAccounts);
       await handle.db.delete(users);
     },
     async close() {
@@ -355,6 +367,8 @@ export async function memoryWorld(posts: PostFixture[] = []) {
 
 export interface TestApp {
   url: string;
+  // Every mail the app sends during the test (nothing leaves the process).
+  mailer: MemoryMailer;
   close(): Promise<void>;
 }
 
@@ -364,16 +378,20 @@ export async function startApp(deps: Partial<AiDeps> = {}): Promise<TestApp> {
   setAiDeps({ threads: new MemoryThreadsRepo(), usage: new MemoryUsageRepo(), ...deps });
   resetRateLimits();
   resetUsageGuards();
+  const mailer = new MemoryMailer();
+  setMailer(mailer);
   const server = createApp().listen(0);
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('server has no port');
   return {
     url: `http://127.0.0.1:${address.port}`,
+    mailer,
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       resetAiDeps();
+      setMailer(undefined);
     },
   };
 }

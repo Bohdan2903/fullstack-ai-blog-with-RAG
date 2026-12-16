@@ -7,6 +7,11 @@ import { randomBytes } from 'node:crypto';
 //   BCRYPT_COST                 bcrypt work factor (default 12; tests use 4)
 //   REFRESH_TOKEN_DAYS          refresh token lifetime (default 30)
 //   AUTH_RATE_LIMIT_PER_MINUTE  register/login per client IP (default 10, refresh 6x, 0 = off)
+//   APP_URL                     the site's public origin, for links in mails and the Google
+//                               redirect URI (default http://localhost:5173, the Vite dev server;
+//                               required in production for mail and Google)
+//   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET   Google sign-in (OAuth client of type "Web application")
+//   SMTP_USER / SMTP_PASS (+ SMTP_HOST, SMTP_PORT, MAIL_FROM)   outgoing mail, see shared/mail
 
 export const ACCESS_TOKEN_SECONDS = 15 * 60;
 export const REFRESH_COOKIE = 'refresh_token';
@@ -39,4 +44,20 @@ export function getAuthConfig() {
     refreshTokenDays: Math.max(1, int('REFRESH_TOKEN_DAYS', 30)),
     rateLimitPerMinute: Math.max(0, int('AUTH_RATE_LIMIT_PER_MINUTE', 10)),
   };
+}
+
+// Links are built from this, never from the request's Host header (which a client controls).
+// Null in production without APP_URL: mail links and Google sign-in are then off.
+export function appUrl(): string | null {
+  const url = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (url) return url;
+  return process.env.NODE_ENV === 'production' ? null : 'http://localhost:5173';
+}
+
+export function googleConfig(): { clientId: string; clientSecret: string; redirectUri: string } | null {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const base = appUrl();
+  if (!clientId || !clientSecret || !base) return null;
+  return { clientId, clientSecret, redirectUri: `${base}/api/auth/google/callback` };
 }
