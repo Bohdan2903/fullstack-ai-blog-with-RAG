@@ -466,3 +466,13 @@ describe('deployment hooks', () => {
     assert.equal(trustProxyWith('loopback, uniquelocal'), 'loopback, uniquelocal');
   });
 });
+
+describe('body size', () => {
+  test('a post at the 100 000 character limit in Cyrillic is accepted as JSON (2 bytes a character)', async (t) => {
+    const store = mockPostMethods(t);
+    const content = 'ж'.repeat(100_000);
+    const res = await postJson(app.url, '/api/posts', 'POST', { title: 'Длинный пост', content }, token);
+    assert.equal(res.status, 201);
+    assert.equal((store.created?.content as string).length, 100_000);
+  });
+});

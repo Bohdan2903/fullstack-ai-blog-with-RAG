@@ -223,7 +223,7 @@ Errors: `400` invalid id; `404`; `502`; `503`.
 
 ### 2.5 `GET /api/ai/search`
 
-Semantic search over chunks, no LLM. Used by the UI and the eval harness.
+Semantic search over chunks, no LLM. Used by the UI and the eval harness. Public, but limited to `AI_SEARCH_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 30; over it `429` "Too many searches. Wait a minute and try again." with `Retry-After`), since each request embeds the query on the CPU.
 
 Query parameters
 - `q`: string, required, 1 to 500 characters.

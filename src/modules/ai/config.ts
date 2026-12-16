@@ -42,6 +42,9 @@ export function getConfig() {
     historyTurns: Math.max(1, int('AI_HISTORY_TURNS', 10)),
     // Requests per minute per client IP on the routes that call a model. 0 turns the limit off.
     rateLimitPerMinute: Math.max(0, int('AI_RATE_LIMIT_PER_MINUTE', 20)),
+    // Search needs no model, but each request embeds the query on the CPU and scans the vector
+    // index: requests per minute per client IP. 0 turns the limit off.
+    searchRateLimitPerMinute: Math.max(0, int('AI_SEARCH_RATE_LIMIT_PER_MINUTE', 30)),
     // Spending guards on the routes that call a model (usageGuard.ts):
     // AI_ENABLED=false pauses them (503) even with a key set; posts and search keep working.
     aiEnabled: (process.env.AI_ENABLED ?? '').trim().toLowerCase() !== 'false',

@@ -44,7 +44,9 @@ export function createApp({ isDbReady = mongooseConnected }: AppOptions = {}) {
   if (trustProxy !== undefined) app.set('trust proxy', trustProxy);
 
   app.get('/api/health', healthHandler(isDbReady));
-  app.use(express.json());
+  // Posts may have 100 000 characters (posts.schemas.ts): Cyrillic takes 2 bytes a character, emoji 4,
+// plus JSON escapes, so the 100 KB default would refuse long posts sent as JSON (413).
+app.use(express.json({ limit: '512kb' }));
   // The refresh token cookie (/api/auth).
   app.use(cookieParser());
   // Uploaded pictures at /<name>, served by the file storage (local disk: express.static).

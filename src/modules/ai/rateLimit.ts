@@ -8,3 +8,10 @@ export const aiRateLimit = createRateLimit({
   limit: () => getConfig().rateLimitPerMinute,
   message: 'Too many AI requests. Wait a minute and try again.',
 });
+
+// Search is public and calls no model, but each request embeds the query on the CPU: on a small
+// instance with standard CPU credits, unlimited searches would slow the whole site down.
+export const searchRateLimit = createRateLimit({
+  limit: () => getConfig().searchRateLimitPerMinute,
+  message: 'Too many searches. Wait a minute and try again.',
+});

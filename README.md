@@ -310,6 +310,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `AI_MAX_STEPS` | no | `4` | Max tool rounds in the agent |
 | `AI_HISTORY_TURNS` | no | `10` | Earlier user turns of a chat sent to the model on each answer (cost cap; memory keeps them all) |
 | `AI_RATE_LIMIT_PER_MINUTE` | no | `20` | Model-calling requests per minute per client IP; `0` turns it off |
+| `AI_SEARCH_RATE_LIMIT_PER_MINUTE` | no | `30` | Searches per minute per client IP (each embeds the query on the CPU); `0` turns it off |
 | `AI_ENABLED` | no | `true` | `false` pauses the model-calling routes (`503`) even with a key set; posts and search keep working |
 | `AI_DAILY_LIMIT` | no | `200` | Model-calling requests per UTC day for the whole app, counted in MongoDB; over it `429` until midnight UTC. `0` turns it off |
 | `AI_USER_DAILY_LIMIT` | no | `30` | Model-calling requests per UTC day for one user; `0` turns it off |
