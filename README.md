@@ -252,18 +252,13 @@ First-time setup:
 ```bash
 export AWS_PROFILE=pet
 infra/bootstrap-state.sh                       # once: S3 bucket for the Terraform state
-cd infra && terraform init && terraform apply  # ~29 resources
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_URL --value '...'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GEMINI_API_KEY --value '...'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DATABASE_URL --value 'postgres://...?sslmode=require'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/JWT_SECRET --value "$(openssl rand -base64 48)"
-# optional: mail (Gmail app password) and Google sign-in; without them these features are off
-aws ssm put-parameter --overwrite --type String       --name /posts-ai/env/SMTP_USER --value '<gmail address>'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/SMTP_PASS --value '<app password>'
-aws ssm put-parameter --overwrite --type String       --name /posts-ai/env/GOOGLE_CLIENT_ID --value '...apps.googleusercontent.com'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GOOGLE_CLIENT_SECRET --value '...'
+cd infra && terraform init && terraform apply  # ~29 resources; secrets start as CHANGE_ME
+cd .. && cp .env.example .env.prod             # fill in the production secrets (git- and docker-ignored)
+npm run env:push -- --no-deploy                # .env.prod -> GitHub secrets (needs: brew install gh && gh auth login)
 # add the public_ip output to MongoDB Atlas > Network Access, then push to master
 ```
+
+Production secrets live as GitHub secrets, and every Deploy run copies them into SSM `/posts-ai/env/*` before rolling out (`scripts/env-sync.ts`; the log shows names only). To change one later, edit `.env.prod` and run `npm run env:push`: it sets the secrets and starts the Deploy workflow (or set a secret in the GitHub UI and run Deploy by hand). Only these keys travel that way (`scripts/lib/prodEnv.ts`): `DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL` (Neon, the direct address), `JWT_SECRET` (`openssl rand -base64 48`), `ANTHROPIC_API_KEY`, and optional mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`) and Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`); without them those features are off. Everything else in `.env.prod` is listed and ignored: settings (AI limits, model, storage, `APP_URL`) are Terraform's (`app_settings` in `infra/variables.tf`). Empty values change nothing and nothing is deleted: remove a value with `gh secret delete NAME` and `aws ssm delete-parameter --name /posts-ai/env/NAME`. Template placeholders (`<user>`, `CHANGE_ME`), a short `JWT_SECRET` and Neon's pooled address are refused before anything is sent.
 
 With `aws login` credentials, Terraform may need them exported first: `eval "$(aws configure export-credentials --format env)"`.
 

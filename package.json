@@ -17,7 +17,8 @@
     "ai:eval": "node --env-file-if-exists=.env scripts/eval-rag.ts",
     "client": "npm --prefix client run dev",
     "db:generate": "drizzle-kit generate",
-    "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts"
+    "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts",
+    "env:push": "node scripts/env-push.ts"
   },
   "keywords": [],
   "author": "",

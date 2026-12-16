@@ -17,6 +17,7 @@ Sign-up, resend-verification and forgot-password send mail from the SMTP account
 - Anything that loads `.env` also runs with mail and Google blanked: `SMTP_USER= SMTP_PASS= GOOGLE_CLIENT_ID= GOOGLE_CLIENT_SECRET=` next to the blanked AI keys. Without SMTP a dev server prints the mail (with its link) to the console, which is all a check needs. `npm test` uses a memory mailer and a fake Google and is free.
 - Do not call `/api/auth/register`, `/resend-verification` or `/forgot-password` on the live server, and do not start a Google sign-in there, unless the user asks for that specific call.
 - A local server with `DATABASE_URL` from `.env` would write users to the production PostgreSQL: leave `DATABASE_URL` empty (`DATABASE_URL=`) so it uses the local PGlite.
+- Never read `.env.prod` (production secrets) and never run `npm run env:push`, `gh secret set` or the Deploy workflow unless the user asks for that specific action: they change production. Test with fixture files and the fakes in `tests/prod-env.test.ts`.
 - Never set `FILE_STORAGE=s3` locally: with the `pet` AWS profile on this Mac a local server would write to and delete from the production pictures bucket. Tests use a fake S3 client.
 
 ## Code
