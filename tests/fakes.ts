@@ -98,9 +98,11 @@ export function baseEnv(overrides: EnvValues = {}): () => void {
 // ---- Users and tokens ----
 
 // Users for tests that need a caller but no database: tokens are verified without a database read.
-export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', role: 'user', name: 'Alice' };
-export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob' };
-export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root' };
+export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', role: 'user', name: 'Alice', verified: true };
+export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob', verified: true };
+// Signed up, email not confirmed yet (auth/access.ts limits).
+export const NEWBIE: AuthUser = { id: '44444444-4444-4444-8444-444444444444', role: 'user', name: 'Newbie', verified: false };
+export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root', verified: true };
 
 // A valid access token for the user, signed with the JWT_SECRET that baseEnv sets. It works
 // outside a test too (e.g. at the top of a file), so the key is set just for the signing.

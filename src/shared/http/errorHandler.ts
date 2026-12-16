@@ -32,6 +32,7 @@ export function errorHandler(err: ThrownError, req: Request, res: Response, _nex
     return;
   }
   if (err instanceof HttpError) {
+    if (err.headers) res.set(err.headers);
     res.status(err.status).json(err.errors ? { message: err.message, errors: err.errors } : { message: err.message });
     return;
   }

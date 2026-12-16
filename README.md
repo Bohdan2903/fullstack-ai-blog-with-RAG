@@ -313,6 +313,9 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `AI_ENABLED` | no | `true` | `false` pauses the model-calling routes (`503`) even with a key set; posts and search keep working |
 | `AI_DAILY_LIMIT` | no | `200` | Model-calling requests per UTC day for the whole app, counted in MongoDB; over it `429` until midnight UTC. `0` turns it off |
 | `AI_USER_DAILY_LIMIT` | no | `30` | Model-calling requests per UTC day for one user; `0` turns it off |
+| `AI_UNVERIFIED_DAILY_LIMIT` | no | `3` | The same for an account with an unconfirmed email (admins excepted) |
+| `AI_UNVERIFIED_POOL_DAILY_LIMIT` | no | `30` | All unconfirmed accounts together per UTC day, so throwaway sign-ups cannot use up the app-wide limit |
+| `UNVERIFIED_POSTS_PER_DAY` | no | `3` | Posts per UTC day for an unconfirmed account; such accounts cannot add pictures |
 | `AI_QUOTA_COOLDOWN_SECONDS` | no | `300` | After the provider answers `429`, how long the app answers `429` itself instead of calling it again |
 | `RAG_TOP_K` | no | `4` | Posts retrieved per question |
 | `AI_EMBEDDING_MODEL` | no | `Xenova/all-MiniLM-L6-v2` | Local embedding model (must produce 384 dimensions) |

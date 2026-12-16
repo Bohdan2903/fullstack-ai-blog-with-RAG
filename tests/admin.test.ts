@@ -52,7 +52,7 @@ async function user(name: string, { admin = false } = {}) {
   const res = await postJson(app.url, '/api/auth/register', 'POST', { email, password: 'long enough', name });
   const { id } = (await readJson<{ user: { id: string } }>(res)).user;
   if (admin) await AuthService.setRole(email, 'admin');
-  return { id, email, token: await tokenFor({ id, name, role: admin ? 'admin' : 'user' }) };
+  return { id, email, token: await tokenFor({ id, name, role: admin ? 'admin' : 'user', verified: false }) };
 }
 
 const get = (path: string, token?: string) => postJson(app.url, `/api/admin${path}`, 'GET', undefined, token);

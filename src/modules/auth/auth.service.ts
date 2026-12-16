@@ -48,7 +48,7 @@ class AuthService {
     const refreshToken = newRefreshToken();
     const refreshExpiresAt = new Date(Date.now() + getAuthConfig().refreshTokenDays * 24 * 3600 * 1000);
     await db.insert(refreshTokens).values({ userId: user.id, tokenHash: hashRefreshToken(refreshToken), expiresAt: refreshExpiresAt });
-    const accessToken = await signAccessToken({ id: user.id, role: user.role, name: user.name });
+    const accessToken = await signAccessToken({ id: user.id, role: user.role, name: user.name, verified: Boolean(user.emailVerifiedAt) });
     return { accessToken, refreshToken, refreshExpiresAt, user: publicUser(user) };
   }
 
@@ -83,7 +83,7 @@ class AuthService {
   }
 
   // Rotation: the presented token is deleted and a new one issued, in one transaction, so a token
-  // works once. The role and name come from the database, so a changed role applies on refresh.
+  // works once. Role, name and verification come from the database, so changes apply on refresh.
   async refresh(token: string | undefined): Promise<Session> {
     if (!token) throw new HttpError(401, 'No session');
     const db = getDb();
