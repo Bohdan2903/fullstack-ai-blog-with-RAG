@@ -31,7 +31,7 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 - Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
 
 **Blog**
-- Posts CRUD with image upload (type and size checked; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
+- Posts CRUD with image upload (decoded and re-encoded with sharp: real images only, no EXIF/GPS, at most 2000 px; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
 - Tags (up to 5 per post, filter by tag, tag counts) and pagination (`?page=&limit=&tag=`)
 - React UI: post list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags
 

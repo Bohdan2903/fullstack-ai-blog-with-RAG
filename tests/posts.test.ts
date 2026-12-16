@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import path from 'node:path';
 import mongoose from 'mongoose';
+import sharp from 'sharp';
 import type { TestContext } from 'node:test';
 import Post from '../src/modules/posts/post.model.ts';
 import { createApp } from '../src/app.ts';
@@ -121,9 +122,17 @@ function storedPicture(t: TestContext, extension = '.png') {
   return { name, file };
 }
 
+// Real images: uploads are decoded and encoded again (files.service.ts).
+const PNG = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#c33' } }).png().toBuffer();
+// A JPEG with GPS EXIF, which must not survive the upload.
+const JPEG_WITH_GPS = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#3c3' } })
+  .withExif({ IFD0: { Copyright: 'someone' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '59/1 20/1 0/1' } })
+  .jpeg()
+  .toBuffer();
+
 function pictureForm(
   fields: Record<string, string>,
-  { type = 'image/png', fileName = 'photo.png', bytes = 'fake-png-bytes' } = {},
+  { type = 'image/png', fileName = 'photo.png', bytes = PNG as Buffer | string } = {},
 ): FormData {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) form.append(k, v);
@@ -317,27 +326,33 @@ describe('permissions', () => {
 });
 
 describe('picture uploads', () => {
-  test('a PUT with a picture stores the file under an extension from its image type', async (t) => {
+  test('a PUT with a picture stores it re-encoded, typed by its content, without EXIF or GPS', async (t) => {
     const id = new mongoose.Types.ObjectId();
     const store = mockPostMethods(t, { id });
-    const form = pictureForm({ _id: String(id), title: 'With picture' }, { type: 'image/jpeg', fileName: 'photo.html' });
+    assert.ok((await sharp(JPEG_WITH_GPS).metadata()).exif, 'the fixture has EXIF');
+    // The client claims PNG and an .html name: the content (JPEG) decides.
+    const form = pictureForm({ _id: String(id), title: 'With picture' }, { type: 'image/png', fileName: 'photo.html', bytes: JPEG_WITH_GPS });
     const res = await fetch(`${app.url}/api/posts`, { method: 'PUT', body: form, headers: auth() });
     assert.equal(res.status, 200);
     const body = await readJson<{ picture?: string }>(res);
     const picture = store.changes.picture ?? '';
     const file = path.join(STATIC_DIR, picture);
     t.after(() => existsSync(file) && unlinkSync(file));
-    assert.match(picture, /^[0-9a-f-]{36}\.jpg$/, 'extension comes from the image type, not the file name');
+    assert.match(picture, /^[0-9a-f-]{36}\.jpg$/, 'extension comes from the content, not the type or file name');
     assert.equal(body.picture, picture);
-    assert.equal(readFileSync(file, 'utf8'), 'fake-png-bytes', 'the uploaded bytes are stored');
+    const stored = await sharp(readFileSync(file)).metadata();
+    assert.equal(stored.format, 'jpeg');
+    assert.equal(stored.exif, undefined, 'EXIF (with GPS) is gone');
+    assert.deepEqual([stored.width, stored.height], [4, 3]);
     assert.equal(store.changes.title, 'With picture');
   });
 
-  test('HTML and SVG are rejected with 415 and nothing is stored', async (t) => {
+  test('HTML and SVG are rejected with 415 and nothing is stored, whatever type the client claims', async (t) => {
     const before = staticFiles();
-    for (const type of ['text/html', 'image/svg+xml']) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script></svg>';
+    for (const [type, bytes] of [['text/html', '<h1>hi</h1>'], ['image/png', '<h1>hi</h1>'], ['image/svg+xml', svg], ['image/png', svg]] as const) {
       const store = mockPostMethods(t);
-      const form = pictureForm({ author: 'Ann', title: 'T', content: 'C' }, { type, fileName: 'x.html' });
+      const form = pictureForm({ author: 'Ann', title: 'T', content: 'C' }, { type, fileName: 'x.png', bytes });
       const res = await fetch(`${app.url}/api/posts`, { method: 'POST', body: form, headers: auth() });
       assert.equal(res.status, 415, type);
       assert.match((await readJson<ErrorBody>(res)).message, /PNG, JPEG/);
