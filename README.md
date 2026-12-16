@@ -1,6 +1,6 @@
 # Posts REST API with AI features
 
-[![CI](https://github.com/Bohdan2903/node-js/actions/workflows/ci.yml/badge.svg)](https://github.com/Bohdan2903/node-js/actions/workflows/ci.yml)
+[![CI](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml)
 
 A blog-posts REST API built with **Node.js**, **Express 5** and **MongoDB Atlas (Mongoose)**, extended into a small AI engineering project:
 
