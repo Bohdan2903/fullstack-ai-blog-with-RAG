@@ -1,7 +1,7 @@
 # Posts: a full-stack blog with an AI agent
 
-[![CI](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/ci.yml)
-[![Deploy](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/deploy.yml/badge.svg)](https://github.com/Bohdan2903/node-js-ai-rag/actions/workflows/deploy.yml)
+[![CI](https://github.com/Bohdan2903/fullstack-ai-blog-with-RAG/actions/workflows/ci.yml/badge.svg)](https://github.com/Bohdan2903/fullstack-ai-blog-with-RAG/actions/workflows/ci.yml)
+[![Deploy](https://github.com/Bohdan2903/fullstack-ai-blog-with-RAG/actions/workflows/deploy.yml/badge.svg)](https://github.com/Bohdan2903/fullstack-ai-blog-with-RAG/actions/workflows/deploy.yml)
 
 **Live demo: https://bohdan29-blog.duckdns.org** (AWS EC2, deployed by GitHub Actions)
 

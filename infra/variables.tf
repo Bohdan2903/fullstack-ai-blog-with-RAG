@@ -12,7 +12,7 @@ variable "region" {
 variable "github_repo" {
   description = "owner/name of the GitHub repository allowed to deploy (OIDC trust)."
   type        = string
-  default     = "Bohdan2903/node-js-ai-rag"
+  default     = "Bohdan2903/fullstack-ai-blog-with-RAG"
 }
 
 variable "github_oidc_subject_prefix" {
@@ -23,7 +23,7 @@ variable "github_oidc_subject_prefix" {
     curl https://api.github.com/repos/<owner>/<repo>/actions/oidc/customization/sub
   EOT
   type        = string
-  default     = "repo:Bohdan2903@60233721/node-js-ai-rag@1497748697"
+  default     = "repo:Bohdan2903@60233721/fullstack-ai-blog-with-RAG@1497748697"
 }
 
 variable "deploy_branch" {
