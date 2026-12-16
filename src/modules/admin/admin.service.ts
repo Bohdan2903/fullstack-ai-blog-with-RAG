@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { count, desc, eq, gt, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import HttpError from '../../shared/http/HttpError.ts';
 import Post from '../posts/post.model.ts';
 import { getAiDeps } from '../ai/container.ts';
@@ -48,18 +48,23 @@ const lastDays = (n: number, now = new Date()) =>
 // A text pattern for ILIKE that matches `q` literally anywhere (%, _ and \ escaped).
 const containing = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+// A value inside raw sql`` goes to the driver as it is: a Date works with PGlite but postgres.js
+// refuses it. gt() encodes it the way the column does (an ISO string).
+export function userCountsQuery(since: Date) {
+  return getDb()
+    .select({
+      total: count(),
+      verified: count(users.emailVerifiedAt),
+      admins: sql<number>`count(*) filter (where ${users.role} = 'admin')`.mapWith(Number),
+      newLast7Days: sql<number>`count(*) filter (where ${gt(users.createdAt, since)})`.mapWith(Number),
+    })
+    .from(users);
+}
+
 async function userStats() {
   const db = getDb();
-  const weekAgo = new Date(Date.now() - 7 * DAY_MS);
   const [[row], [google]] = await Promise.all([
-    db
-      .select({
-        total: count(),
-        verified: count(users.emailVerifiedAt),
-        admins: sql<number>`count(*) filter (where ${users.role} = 'admin')`.mapWith(Number),
-        newLast7Days: sql<number>`count(*) filter (where ${users.createdAt} > ${weekAgo})`.mapWith(Number),
-      })
-      .from(users),
+    userCountsQuery(new Date(Date.now() - 7 * DAY_MS)),
     db
       .select({ count: sql<number>`count(distinct ${oauthAccounts.userId})`.mapWith(Number) })
       .from(oauthAccounts)
