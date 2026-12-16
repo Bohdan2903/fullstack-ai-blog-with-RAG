@@ -32,6 +32,9 @@ export function errorHandler(err: ThrownError, req: Request, res: Response, _nex
     return;
   }
   if (err instanceof HttpError) {
+    // A 5xx we could not name (an AI provider failure, 502) is worth an [error] line; a 503 such as
+    // "mail is off" or an overloaded model is an expected state, and its thrower logs it if needed.
+    if (err.status === 500 || err.status === 502) logError(req, err.cause ?? err);
     if (err.headers) res.set(err.headers);
     res.status(err.status).json(err.errors ? { message: err.message, errors: err.errors } : { message: err.message });
     return;
