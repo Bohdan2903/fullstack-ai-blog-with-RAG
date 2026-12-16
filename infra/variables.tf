@@ -1,0 +1,66 @@
+variable "project" {
+  description = "Name prefix for every resource, ECR repository and SSM parameter."
+  type        = string
+  default     = "posts-ai"
+}
+
+variable "region" {
+  type    = string
+  default = "eu-north-1"
+}
+
+variable "github_repo" {
+  description = "owner/name of the GitHub repository allowed to deploy (OIDC trust)."
+  type        = string
+  default     = "Bohdan2903/node-js-ai-rag"
+}
+
+variable "deploy_branch" {
+  description = "Only workflows running on this branch can assume the deploy role."
+  type        = string
+  default     = "master"
+}
+
+variable "instance_type" {
+  description = "Free-plan eligible and the cheapest one: 2 vCPU (burstable), 1 GB RAM, arm64."
+  type        = string
+  default     = "t4g.micro"
+}
+
+variable "root_volume_gb" {
+  type    = number
+  default = 20
+}
+
+variable "compose_version" {
+  description = "Docker Compose plugin release installed on the instance (AL2023 has none in dnf)."
+  type        = string
+  default     = "v5.8.1"
+}
+
+variable "site_address" {
+  description = "Caddy site address. \":80\" serves HTTP on the IP; a domain name turns on automatic HTTPS."
+  type        = string
+  default     = ":80"
+}
+
+variable "app_settings" {
+  description = "Non-secret app environment, stored as plain SSM parameters under /<project>/env/."
+  type        = map(string)
+  default = {
+    LLM_PROVIDER             = "gemini"
+    GEMINI_MODEL             = "gemini-flash-lite-latest"
+    AI_RATE_LIMIT_PER_MINUTE = "10"
+  }
+}
+
+variable "app_secrets" {
+  description = "Secret app environment. Terraform creates placeholders only; set real values with aws ssm put-parameter (they never enter the state)."
+  type        = set(string)
+  default     = ["DB_URL", "GEMINI_API_KEY"]
+}
+
+variable "log_retention_days" {
+  type    = number
+  default = 14
+}

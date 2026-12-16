@@ -1,0 +1,30 @@
+#!/bin/bash
+# First-boot setup of the app server (Amazon Linux 2023, arm64). Deploys are done later by the
+# GitHub Actions workflow through SSM Run Command; nothing app-specific is installed here.
+set -euxo pipefail
+
+# 2 GB swap: 1 GB of RAM is tight for Node + the ONNX embedding model + Caddy + dockerd.
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=2048
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+fi
+echo 'vm.swappiness=10' > /etc/sysctl.d/90-swappiness.conf
+sysctl --system
+
+dnf install -y docker
+systemctl enable --now docker
+
+# Docker Compose plugin (not packaged in AL2023), checksum verified.
+plugin_dir=/usr/libexec/docker/cli-plugins
+mkdir -p "$plugin_dir"
+base=https://github.com/docker/compose/releases/download/${compose_version}
+curl -fsSL -o /tmp/docker-compose "$base/docker-compose-linux-aarch64"
+expected=$(curl -fsSL "$base/docker-compose-linux-aarch64.sha256" | awk '{print $1}')
+echo "$expected  /tmp/docker-compose" | sha256sum -c -
+install -m 0755 /tmp/docker-compose "$plugin_dir/docker-compose"
+docker compose version
+
+mkdir -p /opt/app

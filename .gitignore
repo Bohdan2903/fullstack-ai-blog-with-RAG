@@ -23,3 +23,10 @@ yarn-error.log*
 
 # Eval output (generated)
 eval/results/
+
+# Terraform (the lock file is committed, state lives in S3)
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

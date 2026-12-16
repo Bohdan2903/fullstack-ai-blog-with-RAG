@@ -16,7 +16,7 @@ LLM: switchable with `LLM_PROVIDER`: Claude (`claude-opus-5-5`, default) or Goog
 
 This project started as a plain CRUD API for blog posts and was turned into a hands-on AI engineering showcase. The posts become a knowledge base: each post is split into chunks, embedded locally and stored in MongoDB Atlas Vector Search, and the index stays in sync with every create, update and delete. On top of it, a LangGraph.js agent answers questions about the blog. It turns a follow-up into a standalone search query, retrieves matching chunks and grades them. Then it either answers from the excerpts with numbered citations, goes to its tools for questions that search cannot answer (posts by an author, lists of posts), or says honestly that the blog has no answer. The agent's memory is kept per thread in MongoDB, and every finished turn is also saved as a transcript, so chats appear in a sidebar and survive a page reload. The Vercel AI SDK carries the agent's stream to a React chat (`useChat`) and powers one-shot actions such as post summaries and tags with native structured output. The LLM is switchable between Claude and Gemini, and provider limits come back as clear `429`/`503` errors. Retrieval quality is measured by an offline eval (hit rate at k, MRR), and 127 offline tests check the API contract, the graph, saved chats and the exact request bodies sent to Claude and Gemini.
 
-**Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · React 19 · Vite · node:test · Docker · Caddy · GitHub Actions
+**Tech:** Node.js · Express 5 · MongoDB Atlas + Vector Search · Mongoose · LangChain.js · LangGraph.js · Claude Opus 5.5 / Gemini · Vercel AI SDK 7 · Transformers.js · React 19 · Vite · node:test · Docker · Caddy · GitHub Actions · AWS (EC2, ECR, IAM OIDC, SSM, CloudWatch) · Terraform
 
 ## What's inside
 
@@ -135,7 +135,9 @@ static/               # uploaded images
 Dockerfile            # API image (model baked in, non-root, healthcheck)
 client/Dockerfile     # web image: Vite build served by Caddy (client/Caddyfile proxies /api)
 docker-compose.yml    # api + web on http://localhost:8080
-.github/workflows/    # CI: tests, client build, Docker build and smoke test
+.github/workflows/    # ci.yml: tests, builds, smoke test; deploy.yml: ECR + EC2 rollout
+infra/                # Terraform: EC2, ECR, IAM (GitHub OIDC), SSM parameters, logs
+deploy/               # production compose file and the deploy script run on the server
 ```
 
 ## Getting started
@@ -177,7 +179,44 @@ docker compose up --build     # http://localhost:8080
 2. **Client build**: `vite build`, the bundle is kept as the `client-dist` artifact.
 3. **Docker images + smoke test**: both images are built with Buildx (layer cache in GitHub Actions), then started against a MongoDB service container. The job waits for `/api/health`, creates a post (which runs the embedding model inside the image), checks that its chunks were written, and checks that Caddy serves the app, falls back to `index.html` for client routes and proxies `/api`.
 
-The workflow token is read-only, and a new push to a pull request cancels its previous run.
+The workflow token is read-only, and a new push to a pull request cancels its previous run. The Docker job runs on an arm64 runner, the same architecture as the server.
+
+### Deployment (AWS)
+
+```mermaid
+flowchart LR
+  GH[push to master] --> CI[CI workflow]
+  CI -->|green| D[Deploy workflow]
+  D -->|OIDC, no stored keys| IAM[IAM role]
+  D -->|arm64 images| ECR[(ECR)]
+  D -->|SSM Run Command| EC2
+  subgraph EC2[EC2 t4g.micro, Amazon Linux 2023]
+    W[web: Caddy + React] --> A[api: Express]
+  end
+  ECR --> EC2
+  SSM[(SSM Parameter Store)] -->|env, secrets| A
+  A --> ATLAS[(MongoDB Atlas)]
+  EC2 -->|awslogs| CW[(CloudWatch Logs)]
+```
+
+- **Infrastructure as code** (`infra/`, Terraform, S3 state with native locking): EC2 with an Elastic IP, a security group with only 80/443 open (no SSH, shell via Session Manager), ECR repositories with lifecycle rules, IAM roles, SSM parameters and a CloudWatch log group.
+- **No AWS keys in GitHub**: the deploy workflow gets short-lived credentials through OIDC. The IAM role trusts only this repository's `master` branch and may only push to the two ECR repositories and run a command on this one instance.
+- **Rollout**: after CI passes on `master`, `deploy.yml` builds arm64 images on a native arm runner, tags them with the commit SHA, pushes them to ECR, then runs `deploy/deploy.sh` on the instance through SSM. The script writes `api.env` from Parameter Store, pulls the images, starts them with `docker compose up --wait` and the workflow checks `/api/health` on the public URL.
+- **Secrets** (`DB_URL`, `GEMINI_API_KEY`) are SecureString parameters. Terraform creates placeholders only, so the values never reach the state.
+- **Cost guard**: a monthly AWS Budget with e-mail alerts; t4g.micro with `standard` CPU credits, so a CPU spike is throttled, not billed.
+
+First-time setup:
+
+```bash
+export AWS_PROFILE=pet
+infra/bootstrap-state.sh                       # once: S3 bucket for the Terraform state
+cd infra && terraform init && terraform apply  # ~29 resources
+aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_URL --value '...'
+aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GEMINI_API_KEY --value '...'
+# add the public_ip output to MongoDB Atlas > Network Access, then push to master
+```
+
+With `aws login` credentials, Terraform may need them exported first: `eval "$(aws configure export-credentials --format env)"`.
 
 ### Choosing the LLM
 

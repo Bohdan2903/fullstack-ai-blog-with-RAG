@@ -61,7 +61,9 @@ jobs:
   docker:
     name: Docker images + smoke test
     needs: [api-tests, client-build]
-    runs-on: ubuntu-latest
+    # arm64, like the t4g server: the smoke test covers the architecture that is deployed, and
+    # the deploy workflow reuses these cached layers.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     services:
       # A plain MongoDB is enough to start the API and write posts. Vector search ($vectorSearch)
