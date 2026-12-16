@@ -1,0 +1,63 @@
+import mongoose from 'mongoose';
+import type { Server } from 'node:http';
+import { createApp } from './app.ts';
+import { getAiDeps } from './modules/ai/container.js';
+
+const DB_URL = process.env.DB_URL;
+const port = process.env.PORT || 5050;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+// Loads the local embedding model in the background, so the first post write or search does not
+// wait for the download. A failure is only logged: the model is loaded again on first use.
+function warmUpEmbeddings() {
+  getAiDeps()
+    .embeddings.embedQuery('warm-up')
+    .then(
+      () => console.log('Embedding model ready'),
+      (err: unknown) => console.error('[ai] embedding model warm-up failed:', (err as Error).message),
+    );
+}
+
+// Stops taking connections, lets open requests finish (streams included, up to a timeout), then
+// closes the database connection.
+function handleShutdown(server: Server) {
+  let stopping = false;
+  const shutdown = async (signal: NodeJS.Signals) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`${signal} received, shutting down`);
+    const force = setTimeout(() => {
+      console.error('Shutdown timed out, closing open connections');
+      server.closeAllConnections();
+    }, SHUTDOWN_TIMEOUT_MS);
+    force.unref();
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeIdleConnections();
+    });
+    await mongoose.disconnect();
+    process.exit(0);
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+}
+
+async function startApp() {
+  if (!DB_URL) {
+    throw new Error('DB_URL is not set. Create a .env file (see .env.example).');
+  }
+  await mongoose.connect(DB_URL);
+  console.log('You successfully connected to MongoDB!');
+
+  const server = createApp().listen(port, (err?: Error) => {
+    if (err) throw err;
+    console.log(`Listening on port ${port}`);
+  });
+  handleShutdown(server);
+  warmUpEmbeddings();
+}
+
+startApp().catch((err: unknown) => {
+  console.error('Failed to start the app:', (err as Error).message);
+  process.exit(1);
+});

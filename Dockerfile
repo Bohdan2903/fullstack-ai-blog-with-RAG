@@ -41,5 +41,6 @@ EXPOSE 5050
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 
-# Exec form: node is PID 1 and receives SIGTERM, so index.js shuts down gracefully.
-CMD ["node", "index.js"]
+# Node 22.18+ runs TypeScript directly (type stripping): no build step, no dist/.
+# Exec form: node is PID 1 and receives SIGTERM, so src/index.ts shuts down gracefully.
+CMD ["node", "src/index.ts"]

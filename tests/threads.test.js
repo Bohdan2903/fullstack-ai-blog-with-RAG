@@ -4,7 +4,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemorySaver } from '@langchain/langgraph';
-import { MemoryThreadsRepo } from '../ai/threadsRepo.js';
+import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.js';
 import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson } from './fakes.js';
 
 const POSTS = [

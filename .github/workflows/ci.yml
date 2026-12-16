@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   api-tests:
-    name: API tests
+    name: API typecheck + tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -29,6 +29,10 @@ jobs:
           cache: npm
 
       - run: npm ci --no-audit --no-fund
+
+      # Node strips types without checking them, so this step is what enforces them.
+      - name: Typecheck
+        run: npm run typecheck
 
       # Offline suites: no network, MongoDB or API keys needed.
       - run: npm test

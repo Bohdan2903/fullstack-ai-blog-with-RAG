@@ -1,7 +1,9 @@
-// npm run ai:eval            offline: fixture posts, in-memory store, local embeddings. No MongoDB.
+// npm run ai:eval            offline: fixture posts, in-memory store, local embeddings. No MongoDB,
+//                            no LLM calls (free, safe to run anytime).
 // npm run ai:eval -- --live  retrieval metrics against Atlas post_chunks (manual only).
-// With the selected provider's API key (ANTHROPIC_API_KEY or GEMINI_API_KEY, see LLM_PROVIDER),
-// also runs the agent on each case and judges the answers.
+// npm run ai:eval -- --llm   also runs the agent on each case and judges the answers with the
+//                            selected provider (LLM_PROVIDER + its key). This spends API quota,
+//                            shared with the live demo when the key is the same, so it is opt-in.
 // Output: table on stdout and eval/results/latest.json (git-ignored).
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,18 +12,19 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { MemorySaver } from '@langchain/langgraph';
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
-import { getConfig, CHUNK_COLLECTION } from '../ai/config.js';
-import { LocalEmbeddings } from '../ai/embeddings.js';
-import { MemoryVectorStore, AtlasVectorStore } from '../ai/vectorStore.js';
-import { createIndexer } from '../ai/indexer.js';
-import { createRetriever } from '../ai/retriever.js';
-import { MemoryPostsRepo } from '../ai/postsRepo.js';
-import { createChatModel } from '../ai/models.js';
-import { buildGraph, turnInput } from '../ai/graph.js';
+import { getConfig, CHUNK_COLLECTION } from '../src/modules/ai/config.js';
+import { LocalEmbeddings } from '../src/modules/ai/rag/embeddings.js';
+import { MemoryVectorStore, AtlasVectorStore } from '../src/modules/ai/rag/vectorStore.js';
+import { createIndexer } from '../src/modules/ai/rag/indexer.js';
+import { createRetriever } from '../src/modules/ai/rag/retriever.js';
+import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.js';
+import { createChatModel } from '../src/modules/ai/agent/models.js';
+import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EVAL_DIR = path.join(ROOT, 'eval');
 const live = process.argv.includes('--live');
+const withLlm = process.argv.includes('--llm');
 
 async function readJson(rel) {
   return JSON.parse(await readFile(path.join(EVAL_DIR, rel), 'utf8'));
@@ -133,8 +136,9 @@ async function main() {
   console.log(`\nRetrieval: hit rate at k=${cfg.topK}: ${metrics.hitRateAtK.toFixed(2)}, MRR: ${metrics.mrr.toFixed(2)}`);
 
   const noKey = `skipped (no API key for LLM_PROVIDER=${cfg.provider})`;
-  let answers = { status: noKey };
-  if (cfg.apiKey) {
+  const notAsked = 'skipped (add --llm to run the agent and the judge; it spends API quota)';
+  let answers = { status: withLlm ? noKey : notAsked };
+  if (withLlm && cfg.apiKey) {
     if (live) {
       console.log('Answer quality runs offline (fixture posts); the live flag only changes retrieval.');
     }
@@ -142,7 +146,7 @@ async function main() {
     answers = { status: 'run', passed: quality.passed, total: cases.length, results: quality.results };
     console.log(`Answer quality (${cfg.provider}, ${cfg.model}): ${quality.passed}/${cases.length} passed`);
   } else {
-    console.log(`Answer quality: ${noKey}`);
+    console.log(`Answer quality: ${answers.status}`);
   }
 
   const report = {

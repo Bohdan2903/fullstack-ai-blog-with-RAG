@@ -33,9 +33,16 @@ Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "me
 
 Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. In-memory, per process.
 
+Spending guards on the same four routes, checked in this order before any model call (search and saved chats are never guarded):
+1. `AI_ENABLED=false`: `503` "AI features are paused on this demo. Posts and search still work."
+2. No key: `503` as above.
+3. Provider cooldown: after the provider answered `429`, the routes answer `429` themselves for `AI_QUOTA_COOLDOWN_SECONDS` (default 300), with `Retry-After`, without calling the provider.
+4. Per-IP rate limit (above).
+5. Daily limit: at most `AI_DAILY_LIMIT` requests per UTC day for the whole app (default 200, `0` = off), counted atomically in MongoDB (`ai_usage`, one document per day). Over it: `429` "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work." with `Retry-After` until the next UTC midnight. A request refused by an earlier guard is not counted.
+
 A client that disconnects (closed tab, Stop button) aborts the run: no further model calls, and the turn is not saved.
 
-Provider errors, for every endpoint that calls a model: `429` with "The AI provider rate limit was reached. Wait a minute and try again.", `503` with "The AI model is busy right now. Try again in a moment.", `502` "AI model request failed" otherwise. The raw upstream text is only logged.
+Provider errors, for every endpoint that calls a model: `429` with "The AI provider rate limit or free quota was reached. Try again in a few minutes; posts and search still work." (it also starts the cooldown), `503` with "The AI model is busy right now. Try again in a moment.", `502` "AI model request failed" otherwise. The raw upstream text is only logged.
 
 ### 2.1 `POST /api/ai/ask`
 

@@ -3,7 +3,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemorySaver } from '@langchain/langgraph';
-import { classifyAiError } from '../ai/errors.js';
+import { classifyAiError } from '../src/modules/ai/errors.js';
 import { baseEnv, memoryWorld, scriptedChat, startApp, postJson } from './fakes.js';
 
 const withStatus = (message, status) => Object.assign(new Error(message), { status });

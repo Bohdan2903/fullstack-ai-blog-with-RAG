@@ -62,6 +62,13 @@ variable "app_settings" {
     LLM_PROVIDER             = "gemini"
     GEMINI_MODEL             = "gemini-flash-lite-latest"
     AI_RATE_LIMIT_PER_MINUTE = "10"
+    # Spending guards (src/modules/ai/usageGuard.ts). AI_ENABLED is the kill switch: set "false"
+    # and re-run the Deploy workflow to pause the AI routes.
+    AI_ENABLED                = "true"
+    AI_DAILY_LIMIT            = "100"
+    AI_QUOTA_COOLDOWN_SECONDS = "600"
+    # 16000 is a thinking budget for Claude; Gemini Flash-Lite answers fit easily in 2048.
+    AI_MAX_TOKENS = "2048"
   }
 }
 

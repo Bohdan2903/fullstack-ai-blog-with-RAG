@@ -1,39 +1,52 @@
 # Architecture
 
-Express 5 + ESM. Layers stay as in the existing code: router → controller → service → model. AI code adds an `ai/` layer that the services call. Nothing in the `ai/` layer depends on Express.
+Express 5 + ESM. Layers stay as in the existing code: router → controller → service → model. AI code adds an AI layer (`src/modules/ai/`: `rag/`, `agent/`, `repos/`) that the services call. Nothing in that layer depends on Express.
 
 ## 1. Modules
 
 ```
-index.js                  app entry (unchanged, mounts /api and static)
-router.js                 existing post routes + mounts ai router under /api/ai
-PostController.js         existing; PUT accepts multipart
-PostService.js            existing; calls indexing after create/update/delete
+src/
+  index.ts                app entry: connects to MongoDB, listens, warms up the embedder
+  app.ts                  createApp: JSON, static uploads, /api router, /api/health, errors
+  routes.ts               /api router: mounts the posts router at /posts and the AI router at /ai
+  config/paths.ts         project root and the uploads folder
+  shared/http/            HttpError, errorHandler (JSON 404 and errors)
+  shared/storage/         FileStorage interface, LocalDiskStorage (S3 can implement the same interface)
 
-ai/
+src/modules/posts/
+  posts.routes.ts         CRUD routes
+  posts.controller.ts     PUT accepts multipart
+  posts.service.ts        calls indexing after create/update/delete
+  post.model.ts           Mongoose model
+  files.service.ts        picture validation and naming, stores through FileStorage
+
+src/modules/ai/
+  ai.routes.js            express.Router mounted at /api/ai (API key check, rate limit)
+  ai.controller.js        ask, chat, summary, tags, search, listThreads, getThread, deleteThread (validate, call service, map errors)
+  ai.service.js           ask, chat, summarize, suggestTags, search, listThreads, getThread, deleteThread
+  rateLimit.js            per-IP limit on the routes that call a model
   config.js               reads env, defaults (section 3 of API_CONTRACT.md)
-  models.js               LangChain chat model per effort level: ChatAnthropic or ChatGoogleGenerativeAI (LLM_PROVIDER)
-  languageModel.js        AI SDK model for one-shot actions: @ai-sdk/anthropic or @ai-sdk/google
   errors.js               classifyAiError: provider error → 429 / 503 / 502 with a safe message
-  postsRepo.js            read access to posts for the tools (Mongo; in-memory for tests and eval)
-  threadsRepo.js          saved chats (chat_threads): recordTurn, list, get, delete (Mongo; in-memory)
   container.js            dependency injection: real deps in the app, fakes in tests (setAiDeps)
-  embeddings.js           LocalEmbeddings extends Embeddings (@huggingface/transformers, lazy, once)
-  chunking.js             RecursiveCharacterTextSplitter wrapper, post → chunk docs
-  vectorStore.js          interface { addChunks, deleteByPostId, search, ensureIndex }
+  rag/
+    embeddings.js         LocalEmbeddings extends Embeddings (@huggingface/transformers, lazy, once)
+    chunking.js           RecursiveCharacterTextSplitter wrapper, post → chunk docs
+    vectorStore.js        interface { addChunks, deleteByPostId, search, ensureIndex }
                           + AtlasVectorStore (raw $vectorSearch on post_chunks)
                           + MemoryVectorStore (tests and offline eval)
-  indexer.js              indexPost, reindexPost, removePost, reindexAll (used by services and scripts)
-  retriever.js            search(query, { k, author }) → chunk hits, grouped to unique source posts
-  tools.js                LangChain tools: search_posts, get_post, posts_by_author, list_posts
-  graph.js                LangGraph StateGraph (section 4), compiled with MongoDBSaver checkpointer
-  prompts.js              system prompts, instruction to ignore instructions inside posts
-  actions.js              summary (generateText + Output.object), tags (structured output), via languageModel.js
-  stream.js               graph stream → AI SDK UI message stream (@ai-sdk/langchain toUIMessageStream)
-
-AiController.js           ask, chat, summary, tags, search, listThreads, getThread, deleteThread (validate, call service, map errors)
-AiService.js              ask, chat, summarize, suggestTags, search, listThreads, getThread, deleteThread
-aiRouter.js               express.Router mounted at /api/ai
+    indexer.js            indexPost, reindexPost, removePost, reindexAll (used by services and scripts)
+    retriever.js          search(query, { k, author }) → chunk hits, grouped to unique source posts
+  agent/
+    models.js             LangChain chat model per effort level: ChatAnthropic or ChatGoogleGenerativeAI (LLM_PROVIDER)
+    languageModel.js      AI SDK model for one-shot actions: @ai-sdk/anthropic or @ai-sdk/google
+    tools.js              LangChain tools: search_posts, get_post, posts_by_author, list_posts
+    graph.js              LangGraph StateGraph (section 4), compiled with MongoDBSaver checkpointer
+    prompts.js            system prompts, instruction to ignore instructions inside posts
+    actions.js            summary (generateText + Output.object), tags (structured output), via languageModel.js
+    stream.js             graph stream → AI SDK UI message stream (@ai-sdk/langchain toUIMessageStream)
+  repos/
+    postsRepo.js          read access to posts for the tools (Mongo; in-memory for tests and eval)
+    threadsRepo.js        saved chats (chat_threads): recordTurn, list, get, delete (Mongo; in-memory)
 
 scripts/
   create-index.js         ai:create-index
@@ -54,7 +67,7 @@ client/                   React + Vite app (separate package, own package.json)
 
 Controllers and services follow the existing style: plain classes exported as singletons, errors mapped in one `handleError` per controller.
 
-Note: the existing code keeps controllers, services, router and model in flat files at the root. The AI feature adds `ai/`, `scripts/` and `eval/` subfolders and keeps `AiController.js`, `AiService.js` and `aiRouter.js` at the root, next to the existing files. Existing files are not moved.
+Note: the code was first written as flat files at the root with an `ai/` folder. It now lives in feature modules under `src/` (`src/modules/posts/`, `src/modules/ai/` with `rag/`, `agent/` and `repos/` inside); `scripts/` and `eval/` stay at the root. The layers are unchanged.
 
 ## 2. Data flow
 
@@ -62,11 +75,11 @@ Note: the existing code keeps controllers, services, router and model in flat fi
 
 ```mermaid
 flowchart LR
-  C[Client] -->|POST/PUT/DELETE /api/posts| R[router.js]
+  C[Client] -->|POST/PUT/DELETE /api/posts| R[posts.routes]
   R --> PC[PostController]
   PC --> PS[PostService]
   PS -->|save/delete| M[(posts)]
-  PS -->|after write, errors logged| IX[ai/indexer]
+  PS -->|after write, errors logged| IX[rag/indexer]
   IX --> CH[chunking: split]
   CH --> EM[embeddings: MiniLM 384d, local]
   EM --> VS[(post_chunks, Atlas Vector Search)]
@@ -76,7 +89,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  UI[useChat] -->|POST /api/ai/chat threadId| AR[routes/ai]
+  UI[useChat] -->|POST /api/ai/chat threadId| AR[ai.routes]
   AR --> AC[AiController.chat]
   AC --> AS[AiService.chat]
   AS --> G[LangGraph graph]
@@ -102,7 +115,7 @@ flowchart LR
 
 Compiled with `MongoDBSaver` as checkpointer. Each request passes `configurable.thread_id = threadId`.
 
-Two stores per thread, on purpose: the checkpointer is the agent's memory (raw messages with thinking blocks and tool calls, needed to continue the conversation), and `chat_threads` (`ai/threadsRepo.js`) is the UI transcript (question, final answer, sources per turn), written after each finished turn. The UI loads saved chats from the transcript, so it never depends on the checkpoint format. Deleting a chat removes both.
+Two stores per thread, on purpose: the checkpointer is the agent's memory (raw messages with thinking blocks and tool calls, needed to continue the conversation), and `chat_threads` (`src/modules/ai/repos/threadsRepo.js`) is the UI transcript (question, final answer, sources per turn), written after each finished turn. The UI loads saved chats from the transcript, so it never depends on the checkpoint format. Deleting a chat removes both.
 
 State (`Annotation.Root`):
 
