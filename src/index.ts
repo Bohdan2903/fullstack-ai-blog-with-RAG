@@ -1,14 +1,17 @@
 import mongoose from 'mongoose';
 import type { Server } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createApp } from './app.ts';
 import { getAiDeps } from './modules/ai/container.ts';
 import { closeDb, initDb } from './modules/auth/db/index.ts';
 import { jwtSecret } from './modules/auth/auth.config.ts';
 import { describeError } from './shared/http/errorLog.ts';
+import { drainIndexing, pendingIndexing } from './modules/posts/indexQueue.ts';
 
 const DB_URL = process.env.DB_URL;
 const port = process.env.PORT || 5050;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+const INDEX_DRAIN_MS = 5_000;
 
 // Loads the local embedding model in the background, so the first post write or search does not
 // wait for the download. A failure is only logged: the model is loaded again on first use.
@@ -38,6 +41,11 @@ function handleShutdown(server: Server) {
       server.close(() => resolve());
       server.closeIdleConnections();
     });
+    // Index jobs still queued get a moment; whatever is left is rebuilt by npm run ai:reindex.
+    if (pendingIndexing() > 0) {
+      console.log(`Waiting for ${pendingIndexing()} index job(s)`);
+      await Promise.race([drainIndexing(), sleep(INDEX_DRAIN_MS)]);
+    }
     await Promise.allSettled([mongoose.disconnect(), closeDb()]);
     process.exit(0);
   };

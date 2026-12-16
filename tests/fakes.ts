@@ -24,6 +24,7 @@ import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
 import { setDb } from '../src/modules/auth/db/index.ts';
 import { emailTokens, oauthAccounts, refreshTokens, users } from '../src/modules/auth/db/schema.ts';
 import { MemoryMailer, setMailer } from '../src/shared/mail/mailer.ts';
+import { drainIndexing } from '../src/modules/posts/indexQueue.ts';
 import { resetMailCap } from '../src/modules/auth/accountMail.service.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
@@ -393,6 +394,8 @@ export async function startApp(deps: Partial<AiDeps> = {}): Promise<TestApp> {
     url: `http://127.0.0.1:${address.port}`,
     mailer,
     async close() {
+      // Index jobs run in the background (indexQueue.ts): let them finish with this app's deps.
+      await drainIndexing();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       resetAiDeps();

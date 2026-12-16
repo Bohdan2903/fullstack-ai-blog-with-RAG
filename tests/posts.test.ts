@@ -11,6 +11,7 @@ import mongoose from 'mongoose';
 import sharp from 'sharp';
 import type { TestContext } from 'node:test';
 import Post from '../src/modules/posts/post.model.ts';
+import { drainIndexing } from '../src/modules/posts/indexQueue.ts';
 import { createApp } from '../src/app.ts';
 import { createIndexer } from '../src/modules/ai/rag/indexer.ts';
 import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.ts';
@@ -150,6 +151,8 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const created = await postJson(app.url, '/api/posts', 'POST', { author: 'Ann', title: 'Garden', content: longContent.slice(0, 2000) }, token);
     assert.equal(created.status, 201);
     assert.equal((await readJson<{ title: string }>(created)).title, 'Garden');
+    // Indexing runs in the background (indexQueue.ts), after the response.
+    await drainIndexing();
     assert.ok(chunksFor(id).length >= 2, `got ${chunksFor(id).length} chunks`);
     for (const c of chunksFor(id)) assert.equal(c.embedding.length, 384);
 
@@ -157,6 +160,7 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const shortContent = 'Short note about basil.';
     const updated = await postJson(app.url, '/api/posts', 'PUT', { _id: String(id), content: shortContent }, token);
     assert.equal(updated.status, 200);
+    await drainIndexing();
     assert.deepEqual(
       chunksFor(id).map((c) => c.text),
       [shortContent],
@@ -168,11 +172,42 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const otherId = new mongoose.Types.ObjectId();
     mockPostMethods(t, { id: otherId });
     await postJson(app.url, '/api/posts', 'POST', { author: 'Bob', title: 'O', content: 'other post text' }, token);
+    await drainIndexing();
     assert.equal(chunksFor(otherId).length, 1);
     const deleted = await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() });
     assert.equal(deleted.status, 200);
+    await drainIndexing();
     assert.equal(chunksFor(id).length, 0);
     assert.equal(chunksFor(otherId).length, 1);
+  });
+
+  test('the response does not wait for indexing; jobs run one at a time, in order', async (t) => {
+    await app.close();
+    const log: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slow = {
+      indexPost: async () => {
+        log.push('index start');
+        await gate;
+        log.push('index end');
+        return 1;
+      },
+      reindexPost: async () => 0,
+      removePost: async () => {
+        log.push('remove');
+      },
+      reindexAll: async () => ({ posts: 0, chunks: 0 }),
+    };
+    app = await startApp({ indexer: slow });
+    const id = new mongoose.Types.ObjectId();
+    mockPostMethods(t, { id });
+    const created = await postJson(app.url, '/api/posts', 'POST', { title: 'T', content: 'C' }, token);
+    assert.equal(created.status, 201, 'answered while the index job is still running');
+    assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() })).status, 200);
+    release();
+    await drainIndexing();
+    assert.deepEqual(log, ['index start', 'index end', 'remove'], 'the remove waits for the index');
   });
 
   test('an indexer failure does not change the write responses; the error is logged', async (t) => {
@@ -198,6 +233,7 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     const created = await postJson(app.url, '/api/posts', 'POST', { author: 'Ann', title: 'Safe', content: 'Body text.' }, token);
     assert.equal(created.status, 201);
     assert.equal((await readJson<{ title: string }>(created)).title, 'Safe');
+    await drainIndexing();
     assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes('[ai-index] index failed')), 'index failure is logged');
 
     const id = new mongoose.Types.ObjectId();

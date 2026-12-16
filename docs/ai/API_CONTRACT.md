@@ -100,7 +100,7 @@ Who may do what:
 `Post` = `{ _id, author, authorId?, title, content, tags, picture?, __v }`. `author` is the owner's display name at creation, `authorId` the owner's user id (absent on posts from before logins: admin-only). `picture` is a file name served at `/<picture>`.
 
 Behavior added by the AI feature:
-- After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
+- After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed, in the background after the response (one job at a time, in order), so a new post shows up in search and AI answers a moment later. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
 - `PUT /api/posts` with `multipart/form-data`: the fields are the post fields and `_id`; `picture` is optional. Without a file, `picture` is unchanged.
 
 Hardening:

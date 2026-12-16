@@ -2,7 +2,7 @@ import type { UploadedFile } from 'express-fileupload';
 import Post, { type PostFields } from './post.model.ts';
 import FileService from './files.service.ts';
 import { normalizeTag } from './tags.ts';
-import { getAiDeps } from '../ai/container.ts';
+import { enqueueIndexing } from './indexQueue.ts';
 import HttpError from '../../shared/http/HttpError.ts';
 import type { AuthUser } from '../auth/tokens.ts';
 import { isLimited, PICTURES_NEED_VERIFIED_EMAIL, UNVERIFIED_POSTS_LIMIT_REACHED, unverifiedPostsPerDay } from '../auth/access.ts';
@@ -10,7 +10,6 @@ import { secondsUntilNextUtcDay } from '../ai/usageGuard.ts';
 import mongoose from 'mongoose';
 import type { CreatePostInput, UpdatePostInput } from './posts.schemas.ts';
 
-type Indexer = ReturnType<typeof getAiDeps>['indexer'];
 type Picture = UploadedFile | UploadedFile[] | undefined;
 
 // What reaches MongoDB on a write. The body was already validated and cut down to title, content
@@ -38,14 +37,6 @@ export interface TagCount {
   count: number;
 }
 
-// Index updates run after the write. A failure is logged and never changes the response (FR-6).
-async function indexSafely(action: string, task: (indexer: Indexer) => Promise<unknown>) {
-  try {
-    await task(getAiDeps().indexer);
-  } catch (err) {
-    console.error(`[ai-index] ${action} failed:`, (err as Error).message);
-  }
-}
 
 // Accounts with an unconfirmed email (auth/access.ts): no pictures, a few posts a day. Checked
 // before anything is stored, so a refused request leaves no file behind.
@@ -75,7 +66,8 @@ class PostService {
       throw err;
     }
     const post = created.toObject();
-    await indexSafely('index', (indexer) => indexer.indexPost(post));
+    // In the background (indexQueue.ts): the response does not wait for the embeddings.
+    enqueueIndexing('index', (indexer) => indexer.indexPost(post));
     return created;
   }
 
@@ -130,7 +122,7 @@ class PostService {
     }
     if (changes.picture && previousPicture !== changes.picture) await FileService.removeFile(previousPicture);
     const post = updated.toObject();
-    await indexSafely('reindex', (indexer) => indexer.reindexPost(post));
+    enqueueIndexing('reindex', (indexer) => indexer.reindexPost(post));
     return updated;
   }
 
@@ -141,7 +133,7 @@ class PostService {
     const deleted = await Post.findByIdAndDelete(id);
     if (deleted) {
       await FileService.removeFile(deleted.picture);
-      await indexSafely('remove', (indexer) => indexer.removePost(id));
+      enqueueIndexing('remove', (indexer) => indexer.removePost(id));
     }
     return deleted;
   }
