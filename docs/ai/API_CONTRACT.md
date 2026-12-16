@@ -45,7 +45,7 @@ Who may do what:
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
 | GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
 
-`Post` = `{ _id, author, title, content, tags, picture?, __v }`. `picture` is a file name served at `/<picture>`.
+`Post` = `{ _id, author, authorId?, title, content, tags, picture?, __v }`. `author` is the owner's display name at creation, `authorId` the owner's user id (absent on posts from before logins: admin-only). `picture` is a file name served at `/<picture>`.
 
 Behavior added by the AI feature:
 - After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
@@ -53,7 +53,7 @@ Behavior added by the AI feature:
 
 Hardening:
 - `tags`: a JSON array of strings, or a comma-separated string (multipart). Each tag is trimmed, lower-cased, loses a leading `#`, and spaces become dashes; empties and duplicates are dropped. At most 5 tags of letters, digits and dashes, up to 30 characters each, otherwise `400`. Sent: replaces the tags (`[]` or `""` clears them). Not sent: unchanged.
-- Only `author`, `title`, `content` (strings) and `tags` are taken from the body. `_id`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored. `PUT` is a partial update of the fields sent.
+- Only `title`, `content` (non-empty strings, at most 200 and 100000 characters) and `tags` are taken from the body, validated with zod: an empty, missing (on create) or non-text value is `400 { message: 'Invalid request body', errors: [{ field, message }] }`. `author`, `authorId`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored; the author is the logged-in user. `PUT` is a partial update of the fields sent; an admin's edit keeps the author. The ownership check (`403`) runs before an uploaded file is stored.
 - `picture` must be PNG, JPEG, GIF, WebP or AVIF (by its content type), at most 5 MB, one file. Otherwise `415` or `413` with a message, and nothing is stored. The stored name is a UUID with an extension chosen by the server, never the client's file name.
 - Replacing a picture deletes the old file; deleting a post deletes its picture. A failed write deletes the file it uploaded.
 - Files under `/` are served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
@@ -66,11 +66,13 @@ Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "me
 Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. In-memory, per process.
 
 Spending guards on the same four routes, checked in this order before any model call (search and saved chats are never guarded):
+0. Login: `401` "Authentication required" without a valid access token.
 1. `AI_ENABLED=false`: `503` "AI features are paused on this demo. Posts and search still work."
 2. No key: `503` as above.
 3. Provider cooldown: after the provider answered `429`, the routes answer `429` themselves for `AI_QUOTA_COOLDOWN_SECONDS` (default 300), with `Retry-After`, without calling the provider.
 4. Per-IP rate limit (above).
-5. Daily limit: at most `AI_DAILY_LIMIT` requests per UTC day for the whole app (default 200, `0` = off), counted atomically in MongoDB (`ai_usage`, one document per day). Over it: `429` "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work." with `Retry-After` until the next UTC midnight. A request refused by an earlier guard is not counted.
+5. Per-user daily limit: at most `AI_USER_DAILY_LIMIT` requests per UTC day for one user (default 30, `0` = off), counted in `ai_usage` under `<day>:user:<userId>`. Over it: `429` "You have used today's AI requests for your account. Try again tomorrow; posts and search still work." with `Retry-After`.
+6. Daily limit: at most `AI_DAILY_LIMIT` requests per UTC day for the whole app (default 200, `0` = off), counted atomically in MongoDB (`ai_usage`, one document per day). Over it: `429` "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work." with `Retry-After` until the next UTC midnight. A request refused by an earlier guard is not counted.
 
 A client that disconnects (closed tab, Stop button) aborts the run: no further model calls, and the turn is not saved.
 
@@ -190,7 +192,7 @@ Errors: `400` missing or invalid `q` or `limit`; `500`. This endpoint works with
 
 ### 2.6 Saved chats: `GET /api/ai/threads`, `GET /api/ai/threads/:id`, `DELETE /api/ai/threads/:id`
 
-Every finished turn of `/chat` (and of `/ask` when a `threadId` is given) is saved as a transcript in `chat_threads`. These routes need no API key. `:id` and `threadId` are 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`).
+Every finished turn of `/chat` (and of `/ask` when a `threadId` is given) is saved as a transcript in `chat_threads`. These routes need a login but no API key. A user sees, continues and deletes only their own chats: the same `threadId` from another user is a separate chat, and another user's id is `404`. `:id` and `threadId` are 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`).
 
 `GET /api/ai/threads` → `200`, at most 50, newest first:
 ```json
@@ -281,11 +283,11 @@ Indexes
 
 ### 4.3 Checkpoints (LangGraph memory)
 
-`MongoDBSaver` writes its default collections (`checkpoints`, `checkpoint_writes`) in the same database. Documents are keyed by `thread_id`. Nothing to create manually.
+`MongoDBSaver` writes its default collections (`checkpoints`, `checkpoint_writes`) in the same database. Documents are keyed by `thread_id`, which the API sets to `<userId>:<threadId>`. Nothing to create manually.
 
 ### 4.4 `chat_threads` (saved chats for the UI)
 
-`{ _id: threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `updatedAt`. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
+`{ _id: "<userId>:<threadId>", userId, threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `{ userId, updatedAt }`. Chats saved before logins have no `userId` and are not listed. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
 
 ## 5. npm scripts
 

@@ -26,6 +26,7 @@ resource "aws_ssm_parameter" "app_setting" {
 
 # Placeholders only. The real values are set outside Terraform, so they never land in the state:
 #   aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_URL --value '...'
+# deploy.sh refuses to deploy while any of them is still CHANGE_ME.
 resource "aws_ssm_parameter" "app_secret" {
   for_each = var.app_secrets
 
