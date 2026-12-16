@@ -3,6 +3,36 @@
 Base URL: `/api`. JSON in and out unless stated. Errors: `{ "message": "..." }`.
 Existing post endpoints are unchanged except `PUT /api/posts` (multipart support, see section 1).
 
+## 0. Authentication and roles
+
+Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats stay in MongoDB and refer to a user by id (uuid). Roles: `user` (default) and `admin`.
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| POST | `/api/auth/register` | `{ "email", "password", "name" }` | `201` `AuthResult` + refresh cookie | `400` validation, `409` email taken, `429` |
+| POST | `/api/auth/login` | `{ "email", "password" }` | `200` `AuthResult` + refresh cookie | `400` validation, `401` "Invalid email or password", `429` |
+| POST | `/api/auth/refresh` | - (refresh cookie) | `200` `AuthResult` + a new refresh cookie (rotation) | `401` missing, unknown or expired token (cookie cleared), `429` |
+| POST | `/api/auth/logout` | - (refresh cookie) | `204`, the token is revoked and the cookie cleared | - |
+| GET | `/api/auth/me` | - (`Authorization: Bearer`) | `200` `User` | `401` |
+
+- `User` = `{ "id", "email", "name", "role" }`. `AuthResult` = `{ "accessToken", "user": User }`.
+- **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`. Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
+- **Refresh token**: 32 random bytes in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 30 days). Only its SHA-256 hash is stored. Each refresh deletes the old token and issues a new one; logout deletes it. A client must not run two refreshes at once (one shared in-flight promise).
+- **Validation** (zod, every endpoint with a body): `400 { "message": "Invalid request body", "errors": [{ "field", "message" }] }`. Register: `email` a valid address (stored lower-cased), `password` 8 to 72 characters, `name` 1 to 50 characters after trimming. Login: `email` and `password` non-empty.
+- Registration always creates role `user`; a `role` in the body is ignored. The first admin is set with `npm run auth:make-admin -- <email>`.
+- Login answers the same `401` for an unknown email and a wrong password.
+- `register`, `login` and `refresh` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10).
+- Missing or invalid access token on a protected route: `401 { "message": "Authentication required" }`. Logged in but not allowed: `403 { "message": "..." }`.
+
+Who may do what:
+
+| Action | Anonymous | `user` | `admin` |
+|---|---|---|---|
+| Read posts, tags, search (`GET /api/posts*`, `GET /api/ai/search`) | yes | yes | yes |
+| Create a post | `401` | yes, as its author | yes, as its author |
+| Edit or delete a post | `401` | only their own (`403` otherwise) | any |
+| AI routes (`ask`, `chat`, `summary`, `tags`) and saved chats (`/api/ai/threads*`) | `401` | yes, own chats only | yes, own chats only |
+
 ## 1. Existing post endpoints
 
 | Method | Path | Body | Success | Errors |
