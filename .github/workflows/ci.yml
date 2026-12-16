@@ -147,10 +147,17 @@ jobs:
       - name: Smoke test the API
         run: |
           set -euo pipefail
+          # Writing needs a user: register one (PostgreSQL, migrations ran on start) and use its token.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:5050/api/posts \
+            -H 'content-type: application/json' -d '{"title":"x","content":"y"}')" = 401
+          token=$(curl -fsS -X POST http://127.0.0.1:5050/api/auth/register \
+            -H 'content-type: application/json' \
+            -d '{"email":"ci@example.com","password":"ci-password-123","name":"CI"}' | jq -r .accessToken)
+          test -n "$token" && test "$token" != null
           # A post write runs the indexer: chunking + the embedding model baked into the image.
           curl -fsS -X POST http://127.0.0.1:5050/api/posts \
-            -H 'content-type: application/json' \
-            -d '{"author":"CI","title":"Smoke test","content":"Containers start, connect to MongoDB and embed posts."}'
+            -H 'content-type: application/json' -H "authorization: Bearer $token" \
+            -d '{"title":"Smoke test","content":"Containers start, connect to MongoDB and PostgreSQL and embed posts."}'
           echo
           test "$(curl -fsS http://127.0.0.1:5050/api/posts | jq .total)" -ge 1
 

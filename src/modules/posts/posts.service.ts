@@ -1,28 +1,25 @@
 import type { UploadedFile } from 'express-fileupload';
 import Post, { type PostFields } from './post.model.ts';
 import FileService from './files.service.ts';
-import { normalizeTag, parseTags } from './tags.ts';
+import { normalizeTag } from './tags.ts';
 import { getAiDeps } from '../ai/container.ts';
+import HttpError from '../../shared/http/HttpError.ts';
+import type { AuthUser } from '../auth/tokens.ts';
+import type { CreatePostInput, UpdatePostInput } from './posts.schemas.ts';
 
 type Indexer = ReturnType<typeof getAiDeps>['indexer'];
 type Picture = UploadedFile | UploadedFile[] | undefined;
 
-// The only fields a client may write. Everything else in the body (`_id`, `picture`, `__v`, and
-// update operators such as `$rename` or `$inc`) is dropped before it reaches MongoDB.
-const WRITABLE_FIELDS = ['author', 'title', 'content'] as const;
-type WritableFields = Partial<Pick<PostFields, (typeof WRITABLE_FIELDS)[number] | 'picture' | 'tags'>>;
+// What reaches MongoDB on a write. The body was already validated and cut down to title, content
+// and tags by posts.schemas.ts; the author fields come from the logged-in user.
+type WritableFields = Partial<Pick<PostFields, 'author' | 'authorId' | 'title' | 'content' | 'picture' | 'tags'>>;
 
-function pickFields(body: unknown): WritableFields {
-  const fields: WritableFields = {};
-  const source = (body ?? {}) as Record<string, unknown>;
-  for (const key of WRITABLE_FIELDS) {
-    const value = source[key];
-    if (typeof value === 'string') fields[key] = value;
-  }
-  // Sent: replace the tags (an empty value clears them). Not sent: keep them.
-  if (source.tags !== undefined) fields.tags = parseTags(source.tags);
-  return fields;
+// The owner, or an admin. Legacy posts without an owner: admins only.
+export function canEdit(user: AuthUser, post: { authorId?: string | null }): boolean {
+  return user.role === 'admin' || (Boolean(post.authorId) && post.authorId === user.id);
 }
+
+const NOT_YOURS = 'You can only change your own posts';
 
 export const DEFAULT_PAGE_SIZE = 10;
 export const MAX_PAGE_SIZE = 50;
@@ -48,8 +45,8 @@ async function indexSafely(action: string, task: (indexer: Indexer) => Promise<u
 }
 
 class PostService {
-  async create(body: unknown, picture: Picture) {
-    const fields = pickFields(body);
+  async create(input: CreatePostInput, picture: Picture, user: AuthUser) {
+    const fields: WritableFields = { ...input, author: user.name, authorId: user.id };
     if (picture) fields.picture = await FileService.saveFile(picture);
     let created;
     try {
@@ -90,14 +87,16 @@ class PostService {
   }
 
   // Partial update: only the fields that are sent change. Without a file the picture stays (FR-24);
-  // with one, the new file replaces the old, which is then deleted.
-  async update(id: string, body: unknown, picture: Picture) {
-    const changes = pickFields(body);
-    let previousPicture: string | null | undefined;
-    if (picture) {
-      previousPicture = (await Post.findById(id))?.picture;
-      changes.picture = await FileService.saveFile(picture);
-    }
+  // with one, the new file replaces the old, which is then deleted. The permission check comes
+  // before the upload is stored, so a refused request leaves no file behind. The author stays the
+  // same when an admin edits someone else's post.
+  async update(id: string, input: Omit<UpdatePostInput, '_id'>, picture: Picture, user: AuthUser) {
+    const existing = await Post.findById(id);
+    if (!existing) return null;
+    if (!canEdit(user, existing)) throw new HttpError(403, NOT_YOURS);
+    const changes: WritableFields = { ...input };
+    const previousPicture = existing.picture;
+    if (picture) changes.picture = await FileService.saveFile(picture);
     let updated;
     try {
       updated = await Post.findByIdAndUpdate(id, { $set: changes }, { returnDocument: 'after', runValidators: true });
@@ -115,7 +114,10 @@ class PostService {
     return updated;
   }
 
-  async delete(id: string) {
+  async delete(id: string, user: AuthUser) {
+    const existing = await Post.findById(id);
+    if (!existing) return null;
+    if (!canEdit(user, existing)) throw new HttpError(403, NOT_YOURS);
     const deleted = await Post.findByIdAndDelete(id);
     if (deleted) {
       await FileService.removeFile(deleted.picture);

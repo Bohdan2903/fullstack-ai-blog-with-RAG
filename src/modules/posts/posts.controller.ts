@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import PostService, { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './posts.service.ts';
 import HttpError from '../../shared/http/HttpError.ts';
+import { currentUser } from '../auth/auth.middleware.ts';
+import type { CreatePostInput, UpdatePostInput } from './posts.schemas.ts';
 
 type IdParams = { id: string };
 
@@ -16,8 +18,9 @@ function positiveInt(value: unknown, name: string, fallback: number, max = Numbe
 
 // Errors are thrown, not caught here: Express 5 passes a rejected handler to errorHandler.ts.
 class PostController {
-  async create(req: Request, res: Response) {
-    const post = await PostService.create(req.body, req.files?.picture);
+  // Bodies are validated by posts.schemas.ts (posts.routes.ts) before they get here.
+  async create(req: Request<object, unknown, CreatePostInput>, res: Response) {
+    const post = await PostService.create(req.body, req.files?.picture, currentUser(req));
     res.status(201).json(post);
   }
 
@@ -41,16 +44,15 @@ class PostController {
   }
 
   // JSON or multipart/form-data (optional `picture` file, FR-24).
-  async update(req: Request, res: Response) {
-    const id: unknown = req.body?._id;
-    if (typeof id !== 'string' || !id) throw new HttpError(400, 'id not provided');
-    const updated = await PostService.update(id, req.body, req.files?.picture);
+  async update(req: Request<object, unknown, UpdatePostInput>, res: Response) {
+    const { _id: id, ...changes } = req.body;
+    const updated = await PostService.update(id, changes, req.files?.picture, currentUser(req));
     if (!updated) throw new HttpError(404, 'Post not found');
     res.json(updated);
   }
 
   async delete(req: Request<IdParams>, res: Response) {
-    const post = await PostService.delete(req.params.id);
+    const post = await PostService.delete(req.params.id, currentUser(req));
     if (!post) throw new HttpError(404, 'Post not found');
     res.json(post);
   }
