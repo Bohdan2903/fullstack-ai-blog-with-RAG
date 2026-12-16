@@ -41,3 +41,25 @@ export function fieldErrorsFrom(issues: ValidationIssue[] | undefined): FieldErr
 export function fieldErrorsOf(err: unknown): FieldErrors {
   return err instanceof ApiError ? fieldErrorsFrom(err.errors) : {};
 }
+
+// Forgot-password form: the email must be present and look like an address.
+export function validateForgot(email: string): FieldErrors {
+  const clean = email.trim();
+  if (!clean) return { email: 'Enter your email.' };
+  if (!EMAIL.test(clean)) return { email: 'Enter a valid email address.' };
+  return {};
+}
+
+export interface NewPasswordErrors {
+  password?: string;
+  confirm?: string;
+}
+
+// Reset-password form: the same password rules as register, plus the two fields must match.
+export function validateNewPassword(password: string, confirm: string): NewPasswordErrors {
+  const errors: NewPasswordErrors = {};
+  if (password.length < 8) errors.password = 'Use at least 8 characters.';
+  else if (password.length > 72) errors.password = 'Use at most 72 characters.';
+  if (confirm !== password) errors.confirm = 'The passwords do not match.';
+  return errors;
+}

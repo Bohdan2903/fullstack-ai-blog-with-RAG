@@ -19,3 +19,9 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
   }
   return children;
 }
+
+// A one-time message passed in the router state (for example "Password changed" after a reset).
+export function noticeFrom(state: unknown): string | null {
+  const notice = typeof state === 'object' && state !== null && 'notice' in state ? state.notice : undefined;
+  return typeof notice === 'string' && notice ? notice : null;
+}

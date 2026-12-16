@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { returnPathFrom } from '../auth/RequireAuth';
+import GoogleButton from '../components/GoogleButton';
 import { fieldErrorsOf, validateRegister } from '../auth/validation';
 import type { FieldErrors } from '../auth/validation';
 import Field from '../components/Field';
@@ -54,6 +55,9 @@ export default function RegisterPage() {
           <Link to="/login" state={location.state}>I have an account</Link>
         </div>
       </form>
+      <div className="auth-alt">
+        <GoogleButton returnPath={returnPathFrom(location.state)} />
+      </div>
     </section>
   );
 }

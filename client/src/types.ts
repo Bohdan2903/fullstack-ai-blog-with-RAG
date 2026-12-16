@@ -100,6 +100,23 @@ export interface User {
   email: string;
   name: string;
   role: Role;
+  emailVerified: boolean;
+}
+
+// GET /api/auth/options: which optional auth features this server has configured.
+export interface AuthOptions {
+  google: boolean;
+  email: boolean;
+}
+
+// POST /api/auth/verify-email (200): the verified user. No login is needed for this call.
+export interface VerifyEmailResponse {
+  user: User;
+}
+
+// Plain { message } answers: resend-verification (202) and forgot-password (202).
+export interface MessageResponse {
+  message: string;
 }
 
 // POST /api/auth/register, /login and /refresh: the access token (kept in memory) and the user.
