@@ -55,10 +55,15 @@ resource "aws_instance" "app" {
     cpu_credits = "standard"
   }
 
-  # IMDSv2 only, one hop: the containers cannot reach the instance credentials.
+  # IMDSv2 only (a session token from a PUT request, which SSRF through a plain GET cannot get).
+  # Two hops: the API container needs the instance role's credentials for the S3 bucket; with one
+  # hop the token response never reaches a container. The cost: code running in a container can
+  # use the role (pull images, the SSM agent's calls, read this app's SSM parameters, which the
+  # container already has as its env, write its logs, read and write the pictures bucket), so keep
+  # the role this narrow.
   metadata_options {
     http_tokens                 = "required"
-    http_put_response_hop_limit = 1
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {

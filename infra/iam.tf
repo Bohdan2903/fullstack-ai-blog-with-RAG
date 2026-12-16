@@ -34,6 +34,20 @@ data "aws_iam_policy_document" "instance" {
     resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ssm_prefix}/*"]
   }
 
+  # Post pictures (FILE_STORAGE=s3). ListBucket makes a missing key answer 404 instead of 403, and
+  # lets `aws s3 sync` copy the old pictures from the uploads volume.
+  statement {
+    sid       = "ReadWritePictures"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.uploads.arn}/*"]
+  }
+
+  statement {
+    sid       = "ListPictures"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.uploads.arn]
+  }
+
   # Container logs (Docker awslogs driver).
   statement {
     sid       = "WriteContainerLogs"

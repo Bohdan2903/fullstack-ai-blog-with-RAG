@@ -31,6 +31,19 @@ resource "aws_ssm_parameter" "app_url" {
   value = local.public_url
 }
 
+# Pictures in the S3 bucket (src/shared/storage/index.ts).
+resource "aws_ssm_parameter" "storage" {
+  for_each = {
+    FILE_STORAGE = "s3"
+    S3_BUCKET    = aws_s3_bucket.uploads.bucket
+    S3_REGION    = var.region
+  }
+
+  name  = "${local.ssm_prefix}/env/${each.key}"
+  type  = "String"
+  value = each.value
+}
+
 # Placeholders only. The real values are set outside Terraform, so they never land in the state:
 #   aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_URL --value '...'
 # deploy.sh refuses to deploy while any of them is still CHANGE_ME.

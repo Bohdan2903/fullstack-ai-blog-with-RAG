@@ -26,3 +26,8 @@ output "secrets_to_set" {
   description = "SecureString placeholders to fill with aws ssm put-parameter."
   value       = [for p in aws_ssm_parameter.app_secret : p.name]
 }
+
+output "uploads_bucket" {
+  description = "S3 bucket for post pictures"
+  value       = aws_s3_bucket.uploads.bucket
+}
