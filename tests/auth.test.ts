@@ -1,0 +1,176 @@
+// Registration, login, token refresh and logout against an in-memory PostgreSQL (PGlite) with the
+// real migrations, plus the access-token checks of requireAuth.
+import { test, describe, before, after, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { SignJWT } from 'jose';
+import { eq } from 'drizzle-orm';
+import { users } from '../src/modules/auth/db/schema.ts';
+import AuthService from '../src/modules/auth/auth.service.ts';
+import { baseEnv, startApp, startDb, postJson, readJson, tokenFor, ALICE, type TestApp } from './fakes.ts';
+
+interface AuthBody {
+  accessToken: string;
+  user: { id: string; email: string; name: string; role: string };
+}
+interface ErrorBody {
+  message: string;
+  errors?: { field: string; message: string }[];
+}
+
+let db: Awaited<ReturnType<typeof startDb>>;
+let app: TestApp;
+let restoreEnv: () => void;
+
+before(async () => {
+  db = await startDb();
+});
+after(async () => {
+  await db.close();
+});
+beforeEach(async () => {
+  restoreEnv = baseEnv();
+  await db.reset();
+  app = await startApp();
+});
+afterEach(async () => {
+  await app.close();
+  restoreEnv();
+});
+
+const ANN = { email: 'Ann@Example.com', password: 'correct horse', name: '  Ann  ' };
+
+const register = (body: unknown) => postJson(app.url, '/api/auth/register', 'POST', body);
+const login = (body: unknown) => postJson(app.url, '/api/auth/login', 'POST', body);
+const me = (token?: string) => postJson(app.url, '/api/auth/me', 'GET', undefined, token);
+
+// The refresh cookie as the browser would send it back.
+function refreshCookie(res: Response): string {
+  const header = res.headers.getSetCookie().find((c) => c.startsWith('refresh_token='));
+  assert.ok(header, 'a refresh_token cookie is set');
+  return header.split(';')[0] ?? '';
+}
+const refresh = (cookie?: string) =>
+  fetch(`${app.url}/api/auth/refresh`, { method: 'POST', headers: cookie ? { cookie } : {} });
+
+describe('register and login', () => {
+  test('register: 201 with a working access token, role "user" even if asked for admin, a locked-down cookie', async () => {
+    const res = await register({ ...ANN, role: 'admin' });
+    assert.equal(res.status, 201);
+    const body = await readJson<AuthBody>(res);
+    assert.deepEqual({ ...body.user, id: '-' }, { id: '-', email: 'ann@example.com', name: 'Ann', role: 'user' });
+
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith('refresh_token=')) ?? '';
+    for (const flag of [/HttpOnly/i, /Secure/i, /SameSite=Strict/i, /Path=\/api\/auth/i]) assert.match(cookie, flag);
+
+    const profile = await me(body.accessToken);
+    assert.equal(profile.status, 200);
+    assert.equal((await readJson<AuthBody['user']>(profile)).email, 'ann@example.com');
+
+    const [row] = await db.db.select().from(users).where(eq(users.email, 'ann@example.com'));
+    assert.match(row?.passwordHash ?? '', /^\$2[aby]\$/, 'only a bcrypt hash is stored');
+    assert.equal(JSON.stringify(body).includes('passwordHash'), false);
+  });
+
+  test('validation: empty or bad fields are 400 with a message per field', async () => {
+    const empty = await register({ email: ' ', password: '', name: '' });
+    assert.equal(empty.status, 400);
+    const body = await readJson<ErrorBody>(empty);
+    assert.equal(body.message, 'Invalid request body');
+    assert.deepEqual(body.errors?.map((e) => e.field).sort(), ['email', 'name', 'password']);
+
+    const bad = await readJson<ErrorBody>(await register({ email: 'not-an-email', password: 'short', name: 'x'.repeat(51) }));
+    assert.deepEqual(
+      Object.fromEntries((bad.errors ?? []).map((e) => [e.field, e.message])),
+      {
+        email: 'Enter a valid email address',
+        password: 'Password must be at least 8 characters',
+        name: 'Name must be at most 50 characters',
+      },
+    );
+    assert.equal((await register({ ...ANN, password: 'я'.repeat(37) })).status, 400, 'over 72 bytes');
+    assert.equal((await login({ email: 'ann@example.com' })).status, 400);
+  });
+
+  test('an email can be registered once, whatever its case: 409', async () => {
+    assert.equal((await register(ANN)).status, 201);
+    const again = await register({ ...ANN, email: 'ANN@example.COM' });
+    assert.equal(again.status, 409);
+    assert.match((await readJson<ErrorBody>(again)).message, /already exists/);
+  });
+
+  test('login: 200 with the right password; a wrong password and an unknown email get the same 401', async () => {
+    await register(ANN);
+    const ok = await login({ email: 'ann@example.com', password: ANN.password });
+    assert.equal(ok.status, 200);
+    assert.ok((await readJson<AuthBody>(ok)).accessToken);
+
+    const wrong = await login({ email: 'ann@example.com', password: 'wrong password' });
+    const unknown = await login({ email: 'nobody@example.com', password: ANN.password });
+    assert.deepEqual([wrong.status, unknown.status], [401, 401]);
+    assert.deepEqual(await readJson<ErrorBody>(wrong), await readJson<ErrorBody>(unknown));
+  });
+
+  test('register, login and refresh share a per-IP rate limit', async () => {
+    restoreEnv();
+    restoreEnv = baseEnv({ AUTH_RATE_LIMIT_PER_MINUTE: 2 });
+    await login({ email: 'a@b.co', password: 'x' });
+    await login({ email: 'a@b.co', password: 'x' });
+    const third = await register(ANN);
+    assert.equal(third.status, 429);
+    assert.ok(Number(third.headers.get('retry-after')) > 0);
+  });
+});
+
+describe('refresh and logout', () => {
+  test('refresh rotates the token: the new one works, the old one is refused and its cookie cleared', async () => {
+    const first = refreshCookie(await register(ANN));
+    const rotated = await refresh(first);
+    assert.equal(rotated.status, 200);
+    const second = refreshCookie(rotated);
+    assert.notEqual(second, first);
+
+    const reused = await refresh(first);
+    assert.equal(reused.status, 401);
+    assert.match(reused.headers.getSetCookie().join(), /refresh_token=;/, 'the cookie is cleared');
+    assert.equal((await refresh(second)).status, 200);
+    assert.equal((await refresh()).status, 401, 'no cookie');
+  });
+
+  test('logout revokes the refresh token; a role change applies on the next refresh', async () => {
+    const res = await register(ANN);
+    const cookie = refreshCookie(res);
+    await AuthService.setRole('ann@example.com', 'admin');
+    const refreshed = await refresh(cookie);
+    assert.equal((await readJson<AuthBody>(refreshed)).user.role, 'admin');
+
+    const out = await fetch(`${app.url}/api/auth/logout`, { method: 'POST', headers: { cookie: refreshCookie(refreshed) } });
+    assert.equal(out.status, 204);
+    assert.equal((await refresh(refreshCookie(refreshed))).status, 401);
+  });
+});
+
+describe('access tokens', () => {
+  test('missing, tampered, expired or wrongly signed tokens are 401', async () => {
+    assert.equal((await me()).status, 401);
+    const valid = await tokenFor(ALICE);
+    assert.equal((await me(`${valid.slice(0, -2)}xx`)).status, 401, 'tampered signature');
+
+    const key = new TextEncoder().encode(process.env.JWT_SECRET);
+    const expired = await new SignJWT({ role: 'user', name: 'Alice' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(ALICE.id)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .sign(key);
+    assert.equal((await me(expired)).status, 401, 'expired');
+
+    const otherKey = await new SignJWT({ role: 'admin', name: 'Mallory' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(ALICE.id)
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode('another-secret-that-is-at-least-32-chars!'));
+    assert.equal((await me(otherKey)).status, 401, 'signed with another key');
+
+    const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: ALICE.id, role: 'admin', name: 'x' })).toString('base64url')}.`;
+    assert.equal((await me(none)).status, 401, 'alg none');
+  });
+});

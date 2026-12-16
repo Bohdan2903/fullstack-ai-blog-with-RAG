@@ -19,6 +19,10 @@ import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.ts';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
 import { MemoryUsageRepo } from '../src/modules/ai/repos/usageRepo.ts';
 import { resetRateLimits } from '../src/modules/ai/rateLimit.ts';
+import { signAccessToken, type AuthUser } from '../src/modules/auth/tokens.ts';
+import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
+import { setDb } from '../src/modules/auth/db/index.ts';
+import { refreshTokens, users } from '../src/modules/auth/db/schema.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
 
@@ -43,6 +47,8 @@ const AI_ENV_KEYS = [
   'AI_ENABLED',
   'AI_DAILY_LIMIT',
   'AI_QUOTA_COOLDOWN_SECONDS',
+  'AUTH_RATE_LIMIT_PER_MINUTE',
+  'REFRESH_TOKEN_DAYS',
 ];
 
 // Sets env values (undefined removes a key) and returns a function that restores the previous state.
@@ -61,10 +67,47 @@ export function setEnv(values: EnvValues): () => void {
   };
 }
 
-// Clean AI env for each test: a fake key, default limits, nothing inherited from the shell.
+// Clean env for each test: a fake AI key, a test JWT key, cheap bcrypt, default limits, nothing
+// inherited from the shell.
 export function baseEnv(overrides: EnvValues = {}): () => void {
   const cleared: EnvValues = Object.fromEntries(AI_ENV_KEYS.map((k) => [k, undefined]));
-  return setEnv({ ...cleared, ANTHROPIC_API_KEY: 'test-key', ...overrides });
+  return setEnv({
+    ...cleared,
+    ANTHROPIC_API_KEY: 'test-key',
+    JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-characters',
+    BCRYPT_COST: 4,
+    ...overrides,
+  });
+}
+
+// ---- Users and tokens ----
+
+// Users for tests that need a caller but no database: tokens are verified without a database read.
+export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', role: 'user', name: 'Alice' };
+export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob' };
+export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root' };
+
+// A valid access token for the user (signed with the test JWT_SECRET from baseEnv).
+export function tokenFor(user: AuthUser = ALICE): Promise<string> {
+  return signAccessToken(user);
+}
+
+// An in-memory PostgreSQL (PGlite) with the real migrations applied, installed as the app's
+// database. `reset()` empties the tables between tests.
+export async function startDb(): Promise<DbHandle & { reset(): Promise<void> }> {
+  const handle = await connectPglite();
+  setDb(handle);
+  return {
+    ...handle,
+    async reset() {
+      await handle.db.delete(refreshTokens);
+      await handle.db.delete(users);
+    },
+    async close() {
+      setDb(undefined);
+      await handle.close();
+    },
+  };
 }
 
 // Deterministic 384-dim bag-of-words embedding. Each word maps to a bucket, then the vector is
@@ -379,11 +422,11 @@ export function mockModel(t: TestContext, model: object, method: string, impl: A
   return t.mock.method(model as unknown as Record<string, AnyFn>, method, impl);
 }
 
-// Sends a JSON body (or no body) to the app.
-export async function postJson(base: string, path: string, method: string, body?: unknown): Promise<Response> {
+// Sends a JSON body (or no body) to the app, with a bearer token when given.
+export async function postJson(base: string, path: string, method: string, body?: unknown, token?: string): Promise<Response> {
   return fetch(`${base}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }

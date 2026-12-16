@@ -81,6 +81,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      # Users and refresh tokens (the API runs its migrations on start).
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       API_IMAGE: posts-ai-api:ci
       WEB_IMAGE: posts-ai-web:ci
@@ -111,6 +125,8 @@ jobs:
         run: |
           docker run -d --name api --network host \
             -e DB_URL=mongodb://127.0.0.1:27017/ci \
+            -e DATABASE_URL=postgres://ci:ci@127.0.0.1:5432/ci \
+            -e JWT_SECRET=ci-only-jwt-secret-at-least-32-characters \
             -e PORT=5050 \
             -e TRUST_PROXY=1 \
             "$API_IMAGE"

@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import type { Server } from 'node:http';
 import { createApp } from './app.ts';
 import { getAiDeps } from './modules/ai/container.ts';
+import { closeDb, initDb } from './modules/auth/db/index.ts';
+import { jwtSecret } from './modules/auth/auth.config.ts';
 
 const DB_URL = process.env.DB_URL;
 const port = process.env.PORT || 5050;
@@ -35,7 +37,7 @@ function handleShutdown(server: Server) {
       server.close(() => resolve());
       server.closeIdleConnections();
     });
-    await mongoose.disconnect();
+    await Promise.allSettled([mongoose.disconnect(), closeDb()]);
     process.exit(0);
   };
   process.once('SIGTERM', shutdown);
@@ -46,8 +48,11 @@ async function startApp() {
   if (!DB_URL) {
     throw new Error('DB_URL is not set. Create a .env file (see .env.example).');
   }
+  jwtSecret(); // fails fast in production without JWT_SECRET
   await mongoose.connect(DB_URL);
   console.log('You successfully connected to MongoDB!');
+  // Users (PostgreSQL); migrations run here, before the server takes requests.
+  await initDb();
 
   const server = createApp().listen(port, (err?: Error) => {
     if (err) throw err;

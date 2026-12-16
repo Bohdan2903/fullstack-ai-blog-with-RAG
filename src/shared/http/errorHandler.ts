@@ -25,7 +25,7 @@ export function errorHandler(err: ThrownError, req: Request, res: Response, _nex
     return;
   }
   if (err instanceof HttpError) {
-    res.status(err.status).json({ message: err.message });
+    res.status(err.status).json(err.errors ? { message: err.message, errors: err.errors } : { message: err.message });
     return;
   }
   // Invalid ObjectId or failed schema validation.

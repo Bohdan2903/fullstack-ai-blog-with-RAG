@@ -16,7 +16,8 @@
     "ai:reindex": "node --env-file-if-exists=.env scripts/reindex.ts",
     "ai:eval": "node --env-file-if-exists=.env scripts/eval-rag.ts",
     "client": "npm --prefix client run dev",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts"
   },
   "keywords": [],
   "author": "",
