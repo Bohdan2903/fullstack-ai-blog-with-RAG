@@ -46,6 +46,35 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 - Mail is sent through SMTP (`SMTP_USER`, `SMTP_PASS`; Gmail by default). Without it, a dev server prints the links to its console, and a production server has email off (`options.email = false`, the mail endpoints answer `503`, sign-up works without the verification mail).
 - **Google** (OpenID Connect, authorization code with PKCE, `state` and `nonce`): a known Google account logs in; otherwise an existing user with the same email is linked when Google says the email is verified (if that user had not verified their email, their password is removed and their sessions end, since whoever set it never proved they own the address); otherwise a new user is created with a verified email and no password. Users without a password log in with Google, or set one through "Forgot password". A password login for them is the usual `401`.
 
+### 0.2 Admin (role `admin` only)
+
+Every route under `/api/admin` needs a login (`401`) and the `admin` role (`403` "You do not have permission to do this").
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/api/admin/stats` | - | `200 AdminStats` | - |
+| GET | `/api/admin/users?page=&limit=&q=` | - | `200 { items: AdminUser[], total, page, limit, pages }`, newest first; `limit` 1 to 100 (default 20); `q` matches part of the email or name, case-insensitive | `400` bad page or limit |
+| PATCH | `/api/admin/users/:id/role` | `{ "role": "user" \| "admin" }` | `200 AdminUser` | `400` validation, `404` "User not found", `409` "You cannot change your own role" |
+
+```json
+AdminStats = {
+  "users": { "total": 12, "verified": 9, "admins": 1, "google": 4, "newLast7Days": 3 },
+  "posts": { "total": 40, "withoutOwner": 6, "newLast7Days": 5, "topAuthors": [{ "name": "Ann", "count": 7 }] },
+  "chats": { "total": 18 },
+  "ai": {
+    "enabled": true, "configured": true, "provider": "gemini", "model": "gemini-flash-lite-latest",
+    "dailyLimit": 100, "userDailyLimit": 20, "usedToday": 14, "cooldownSeconds": 0,
+    "last7Days": [{ "day": "2026-12-10", "count": 3 }, "... 7 entries, oldest first, today last, zeros included"],
+    "topUsersToday": [{ "userId": "…", "name": "Ann", "count": 6 }]
+  },
+  "features": { "email": true, "google": false }
+}
+AdminUser = { "id", "email", "name", "role", "emailVerified", "hasPassword", "google", "createdAt" }
+```
+
+- `topAuthors` and `topUsersToday`: at most 5, largest first. `name` in `topUsersToday` is `null` for a deleted user. `withoutOwner`: posts from before logins (admin-only to edit). `cooldownSeconds`: seconds left of the pause after the provider answered `429` (0 = none). Days are UTC.
+- A role change applies to the user's next token refresh (within 15 minutes). Taking the admin role away also ends their sessions (refresh tokens deleted). Admins cannot change their own role, so the last admin cannot lock everyone out.
+
 Who may do what:
 
 | Action | Anonymous | `user` | `admin` |
@@ -54,6 +83,7 @@ Who may do what:
 | Create a post | `401` | yes, as its author | yes, as its author |
 | Edit or delete a post | `401` | only their own (`403` otherwise) | any |
 | AI routes (`ask`, `chat`, `summary`, `tags`) and saved chats (`/api/ai/threads*`) | `401` | yes, own chats only | yes, own chats only |
+| Admin page: stats, users, roles (`/api/admin/*`) | `401` | `403` | yes, but not their own role |
 
 ## 1. Existing post endpoints
 

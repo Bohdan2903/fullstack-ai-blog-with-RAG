@@ -114,4 +114,6 @@ export interface ThreadsRepo {
   list(userId: string, limit?: number): Promise<ThreadSummary[]>;
   get(userId: string, threadId: string): Promise<Thread | null>;
   delete(userId: string, threadId: string): Promise<boolean>;
+  // All saved chats of all users (admin page).
+  count(): Promise<number>;
 }

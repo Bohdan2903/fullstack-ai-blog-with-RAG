@@ -28,9 +28,10 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 - Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
 - Request bodies validated with zod: `400` with a message per field
 - A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only
+- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
 
 **Blog**
-- Posts CRUD with image upload (type and size checked, stored behind a storage interface that is ready for S3)
+- Posts CRUD with image upload (type and size checked; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
 - Tags (up to 5 per post, filter by tag, tag counts) and pagination (`?page=&limit=&tag=`)
 - React UI: post list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags
 
@@ -141,13 +142,14 @@ src/
   config/paths.ts           # project root and the uploads folder, independent of the cwd
   shared/
     http/                   # HttpError, the JSON error handler / 404, zod body validation, rate limit
-    storage/                # FileStorage interface + LocalDiskStorage (an S3 storage plugs in here)
+    storage/                # FileStorage interface: LocalDiskStorage, S3Storage (FILE_STORAGE=s3)
     mail/                   # Mailer interface: SMTP (nodemailer), console, memory
   modules/
     auth/                   # auth.routes, controller, service, middleware (requireAuth),
                             # tokens (JWT), passwords (bcrypt), schemas (zod)
                             # accountMail.service (verify, reset), google + googleAuth.service
       db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations
+    admin/                  # admin.routes (requireAuth + requireRole), stats and user roles
     posts/                  # posts.routes, posts.controller, posts.service, post.model (Mongoose),
                             # files.service (picture validation and naming, uses FileStorage)
     ai/                     # ai.routes, ai.controller, ai.service, rateLimit, config, errors,
@@ -160,7 +162,7 @@ scripts/              # create-index, reindex, eval-rag, make-admin
 eval/                 # rag-cases.json, fixtures/posts.json, results/ (git-ignored)
 client/               # React + Vite UI (separate package): posts, "Ask the blog" with saved chats
 tests/                # offline node:test suites and fakes
-static/               # uploaded images
+static/               # uploaded images (local disk storage)
 Dockerfile            # API image (model baked in, non-root, healthcheck)
 client/Dockerfile     # web image: Vite build served by Caddy (client/Caddyfile proxies /api)
 docker-compose.yml    # api + web + postgres on http://localhost:8080
@@ -234,6 +236,7 @@ flowchart LR
   SSM[(SSM Parameter Store)] -->|env, secrets| A
   A --> ATLAS[(MongoDB Atlas)]
   A --> NEON[(PostgreSQL Neon)]
+  A -->|pictures, instance role| S3[(S3 private bucket)]
   EC2 -->|awslogs| CW[(CloudWatch Logs)]
 ```
 
@@ -249,20 +252,24 @@ First-time setup:
 ```bash
 export AWS_PROFILE=pet
 infra/bootstrap-state.sh                       # once: S3 bucket for the Terraform state
-cd infra && terraform init && terraform apply  # ~29 resources
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_URL --value '...'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GEMINI_API_KEY --value '...'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DATABASE_URL --value 'postgres://...?sslmode=require'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/JWT_SECRET --value "$(openssl rand -base64 48)"
-# optional: mail (Gmail app password) and Google sign-in; without them these features are off
-aws ssm put-parameter --overwrite --type String       --name /posts-ai/env/SMTP_USER --value '<gmail address>'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/SMTP_PASS --value '<app password>'
-aws ssm put-parameter --overwrite --type String       --name /posts-ai/env/GOOGLE_CLIENT_ID --value '...apps.googleusercontent.com'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GOOGLE_CLIENT_SECRET --value '...'
+cd infra && terraform init && terraform apply  # ~29 resources; secrets start as CHANGE_ME
+cd .. && cp .env.example .env.prod             # fill in the production secrets (git- and docker-ignored)
+npm run env:push -- --no-deploy                # .env.prod -> GitHub secrets (needs: brew install gh && gh auth login)
 # add the public_ip output to MongoDB Atlas > Network Access, then push to master
 ```
 
+Production secrets live as GitHub secrets, and every Deploy run copies them into SSM `/posts-ai/env/*` before rolling out (`scripts/env-sync.ts`; the log shows names only). To change one later, edit `.env.prod` and run `npm run env:push`: it sets the secrets and starts the Deploy workflow (or set a secret in the GitHub UI and run Deploy by hand). Only these keys travel that way (`scripts/lib/prodEnv.ts`): `DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL` (Neon, the direct address), `JWT_SECRET` (`openssl rand -base64 48`), `ANTHROPIC_API_KEY`, and optional mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`) and Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`); without them those features are off. Everything else in `.env.prod` is listed and ignored: settings (AI limits, model, storage, `APP_URL`) are Terraform's (`app_settings` in `infra/variables.tf`). Empty values change nothing and nothing is deleted: remove a value with `gh secret delete NAME` and `aws ssm delete-parameter --name /posts-ai/env/NAME`. Template placeholders (`<user>`, `CHANGE_ME`), a short `JWT_SECRET` and Neon's pooled address are refused before anything is sent.
+
 With `aws login` credentials, Terraform may need them exported first: `eval "$(aws configure export-credentials --format env)"`.
+
+Moving the pictures from the server's disk to S3 (once, through a Session Manager shell on the instance): `terraform apply` creates the bucket and sets `FILE_STORAGE=s3`, then copy the `uploads` volume before and again after the deploy that switches to S3 (`sync` copies only what is missing):
+
+```bash
+docker volume inspect posts-ai_uploads --format '{{ .Mountpoint }}'   # usually /var/lib/docker/volumes/posts-ai_uploads/_data
+sudo aws s3 sync /var/lib/docker/volumes/posts-ai_uploads/_data s3://$(aws ssm get-parameter --name /posts-ai/env/S3_BUCKET --query Parameter.Value --output text)/ --exclude .gitkeep
+```
+
+The volume stays in the compose file as the way back: unset `FILE_STORAGE` and redeploy.
 
 ### Choosing the LLM
 
@@ -292,6 +299,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app (per process); over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | - | Google sign-in (OAuth client, redirect URI `<APP_URL>/api/auth/google/callback`). Without them the button is hidden |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
+| `FILE_STORAGE` | no | local disk | `s3` stores pictures in `S3_BUCKET` (region `S3_REGION`) with the default AWS credentials (the EC2 instance role). Terraform sets all three in production. Do not set it locally |
 | `LLM_PROVIDER` | no | `anthropic` | `anthropic` (Claude) or `gemini` |
 | `ANTHROPIC_API_KEY` | with `anthropic` | - | Anthropic API key. Without the selected provider's key the AI routes return `503` |
 | `ANTHROPIC_MODEL` | no | `claude-opus-5-5` | Claude model |
@@ -350,6 +358,14 @@ Reading posts and semantic search are public. Writing posts and every route that
 | POST | `/auth/reset-password` | `{ token, password }` → `204`, every session ends |
 | GET | `/auth/google` → `/auth/google/callback` | Google sign-in (page navigations, not fetch) |
 
+### Admin (role `admin`; `401` without a login, `403` for other users)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/admin/stats` | Users, posts, chats, AI usage (today, last 7 days, top users), settings |
+| GET | `/admin/users?page=&limit=&q=` | Users, newest first, search by email or name |
+| PATCH | `/admin/users/:id/role` | `{ role: "user" \| "admin" }`; not your own role; taking admin away ends their sessions |
+
 `GET /health` returns `200 {"status":"ok","db":"up"}` while MongoDB is connected and `503` otherwise. Docker and deploy checks use it.
 
 ### Posts
@@ -363,7 +379,7 @@ Reading posts and semantic search are public. Writing posts and every route that
 | PUT | `/posts` | Update a post (owner or admin; JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
 | DELETE | `/posts/:id` | Delete a post (owner or admin) |
 
-Uploaded images are served at `http://localhost:5050/<filename>`.
+Uploaded images are served at `http://localhost:5050/<filename>`, from the local disk or, with `FILE_STORAGE=s3`, streamed from the private bucket (only `GET`/`HEAD` of a stored name reaches S3; cached for a year, since names never change).
 
 ### AI
 

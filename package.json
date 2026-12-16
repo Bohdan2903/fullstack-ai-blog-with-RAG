@@ -17,7 +17,8 @@
     "ai:eval": "node --env-file-if-exists=.env scripts/eval-rag.ts",
     "client": "npm --prefix client run dev",
     "db:generate": "drizzle-kit generate",
-    "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts"
+    "auth:make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts",
+    "env:push": "node scripts/env-push.ts"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +27,7 @@
     "@ai-sdk/anthropic": "^4.0.120",
     "@ai-sdk/google": "^4.0.139",
     "@ai-sdk/langchain": "^3.0.196",
+    "@aws-sdk/client-s3": "^3.1191.0",
     "@huggingface/transformers": "^4.3.2",
     "@langchain/anthropic": "^1.6.9",
     "@langchain/core": "^1.5.5",

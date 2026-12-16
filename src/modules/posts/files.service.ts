@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { UploadedFile } from 'express-fileupload';
 import HttpError from '../../shared/http/HttpError.ts';
 import { fileStorage, type FileStorage } from '../../shared/storage/index.ts';
+import { STORED_NAME } from '../../shared/storage/fileStorage.ts';
 
 export const MAX_UPLOAD_MB = 5;
 export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
@@ -16,10 +17,7 @@ const IMAGE_TYPES: Record<string, string> = {
   'image/avif': '.avif',
 };
 
-// Only names this service generated (a UUID plus an extension) are ever deleted.
-const STORED_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w{1,5}$/i;
-
-// Post pictures: validation and naming here, the bytes go to a FileStorage (local disk for now).
+// Post pictures: validation and naming here, the bytes go to a FileStorage (local disk or S3).
 export class FileService {
   readonly storage: FileStorage;
 

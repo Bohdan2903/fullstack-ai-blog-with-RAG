@@ -106,6 +106,11 @@ export class MongoThreadsRepo implements ThreadsRepo {
     const res = await ChatThread.deleteOne({ _id: key(userId, threadId) });
     return res.deletedCount > 0;
   }
+
+  // Chats with an owner; transcripts from before logins are not counted.
+  async count() {
+    return ChatThread.countDocuments({ userId: { $exists: true } });
+  }
 }
 
 // In-memory version for tests and the offline eval. Timestamps come from a counter so the order is
@@ -143,5 +148,9 @@ export class MemoryThreadsRepo implements ThreadsRepo {
 
   async delete(userId: string, threadId: string) {
     return this.threads.delete(key(userId, threadId));
+  }
+
+  async count() {
+    return this.threads.size;
   }
 }

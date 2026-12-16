@@ -36,6 +36,9 @@ export function noteProviderStatus(status: number) {
   if (seconds > 0) cooldownUntil = Math.max(cooldownUntil, Date.now() + seconds * 1000);
 }
 
+// Seconds left of the pause after a provider 429 (0 = none). For the admin page.
+export const cooldownSecondsLeft = () => Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+
 export function providerCooldownGuard(req: Request, res: Response, next: NextFunction) {
   const waitMs = cooldownUntil - Date.now();
   if (waitMs > 0) {
@@ -48,7 +51,10 @@ export function providerCooldownGuard(req: Request, res: Response, next: NextFun
 
 // ---- Daily limit for the whole app (AI_DAILY_LIMIT), counted in MongoDB ----
 
-const utcDay = (now: Date) => now.toISOString().slice(0, 10);
+export const utcDay = (now: Date) => now.toISOString().slice(0, 10);
+
+// The usage key of one user's model requests on a day (the app-wide key is the day itself).
+export const userUsageKey = (day: string, userId: string) => `${day}:user:${userId}`;
 
 function secondsUntilNextUtcDay(now: Date) {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
@@ -67,7 +73,7 @@ export async function dailyLimitGuard(req: Request, res: Response, next: NextFun
     res.set('Retry-After', String(secondsUntilNextUtcDay(now)));
     res.status(429).json({ message });
   };
-  if (userDailyLimit > 0 && req.user && !(await usage.tryConsume(`${day}:user:${req.user.id}`, userDailyLimit))) {
+  if (userDailyLimit > 0 && req.user && !(await usage.tryConsume(userUsageKey(day, req.user.id), userDailyLimit))) {
     refuse(USER_DAILY_LIMIT_REACHED);
     return;
   }
