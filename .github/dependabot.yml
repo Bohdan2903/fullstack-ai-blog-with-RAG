@@ -1,0 +1,56 @@
+# Weekly version updates. Security updates (Dependabot alerts) are enabled in the repository
+# settings and open their own PRs as soon as an advisory appears.
+# Minor and patch updates are grouped into one PR per ecosystem; majors come one by one, since
+# they may need code changes. CI runs on every PR; Dependabot PRs get no secrets, CI needs none.
+version: 2
+
+updates:
+  # API (root package.json)
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(api)"
+    groups:
+      api-minor-patch:
+        update-types: [minor, patch]
+
+  # React client
+  - package-ecosystem: npm
+    directory: /client
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(client)"
+    groups:
+      client-minor-patch:
+        update-types: [minor, patch]
+
+  # Actions in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "deps(actions)"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Base images of the API and web Dockerfiles
+  - package-ecosystem: docker
+    directories: [/, /client]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "deps(docker)"
+    groups:
+      docker:
+        patterns: ["*"]
