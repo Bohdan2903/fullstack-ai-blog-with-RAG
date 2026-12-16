@@ -13,6 +13,7 @@ async function main() {
   await mongoose.connect(process.env.DB_URL);
   try {
     const db = mongoose.connection.db;
+    if (!db) throw new Error('MongoDB is not connected');
     const existing = await db.listCollections({ name: CHUNK_COLLECTION }).toArray();
     if (existing.length === 0) await db.createCollection(CHUNK_COLLECTION);
     const coll = db.collection(CHUNK_COLLECTION);
@@ -40,7 +41,7 @@ async function main() {
 
     const deadline = Date.now() + TIMEOUT_MS;
     for (;;) {
-      const [index] = await coll.listSearchIndexes(cfg.vectorIndex).toArray();
+      const [index] = (await coll.listSearchIndexes(cfg.vectorIndex).toArray()) as { queryable?: boolean; status?: string }[];
       if (index?.queryable) {
         console.log(`Vector index "${cfg.vectorIndex}" is queryable.`);
         return;
@@ -59,6 +60,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('ai:create-index failed:', err.message);
+  console.error('ai:create-index failed:', err instanceof Error ? err.message : err);
   process.exit(1);
 });

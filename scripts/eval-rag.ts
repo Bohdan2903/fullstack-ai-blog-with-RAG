@@ -20,35 +20,56 @@ import { createRetriever } from '../src/modules/ai/rag/retriever.ts';
 import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.ts';
 import { createChatModel } from '../src/modules/ai/agent/models.ts';
 import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.ts';
+import type { AiConfig } from '../src/modules/ai/config.ts';
+import type { SearchHit } from '../src/modules/ai/types.ts';
+
+// eval/rag-cases.json and eval/fixtures/posts.json
+interface EvalCase {
+  id: string;
+  question: string;
+  expectedPostId: string;
+  expectedFact: string;
+}
+interface FixturePost {
+  _id: string;
+  title: string;
+  author: string;
+  content: string;
+}
+interface Row {
+  id: string;
+  rank: number;
+  retrieved: string[];
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EVAL_DIR = path.join(ROOT, 'eval');
 const live = process.argv.includes('--live');
 const withLlm = process.argv.includes('--llm');
 
-async function readJson(rel) {
+async function readJson<T>(rel: string): Promise<T> {
   return JSON.parse(await readFile(path.join(EVAL_DIR, rel), 'utf8'));
 }
 
 // Rank (1-based) of the expected post among retrieved posts, or 0 if missing.
-function rankOf(hits, expectedId) {
+function rankOf(hits: SearchHit[], expectedId: string): number {
   const i = hits.findIndex((h) => String(h.postId) === expectedId);
   return i === -1 ? 0 : i + 1;
 }
 
-function summarize(rows, k) {
+function summarize(rows: Row[], k: number) {
   const hit = rows.filter((r) => r.rank > 0 && r.rank <= k).length;
   const mrr = rows.reduce((sum, r) => sum + (r.rank > 0 ? 1 / r.rank : 0), 0) / rows.length;
   return { hitRateAtK: hit / rows.length, mrr };
 }
 
-async function retrievalOffline(cases, posts, cfg) {
+async function retrievalOffline(cases: EvalCase[], posts: FixturePost[], cfg: AiConfig) {
   const embeddings = new LocalEmbeddings({ model: cfg.embeddingModel });
   const vectorStore = new MemoryVectorStore();
   const indexer = createIndexer({ vectorStore, embeddings, chunkSize: cfg.chunkSize, chunkOverlap: cfg.chunkOverlap });
   for (const p of posts) await indexer.indexPost(p);
   const retriever = createRetriever({ vectorStore, embeddings });
-  const rows = [];
+  const rows: Row[] = [];
   for (const c of cases) {
     const hits = await retriever.search(c.question, { k: cfg.topK });
     rows.push({ id: c.id, rank: rankOf(hits, c.expectedPostId), retrieved: hits.map((h) => h.postId) });
@@ -56,17 +77,19 @@ async function retrievalOffline(cases, posts, cfg) {
   return { rows, mode: 'offline', store: 'memory' };
 }
 
-async function retrievalLive(cases, cfg) {
+async function retrievalLive(cases: EvalCase[], cfg: AiConfig) {
   if (!process.env.DB_URL) throw new Error('DB_URL is not set (see .env.example).');
   await mongoose.connect(process.env.DB_URL);
   try {
+    const db = mongoose.connection.db;
+    if (!db) throw new Error('MongoDB is not connected');
     const embeddings = new LocalEmbeddings({ model: cfg.embeddingModel });
     const vectorStore = new AtlasVectorStore({
-      collection: mongoose.connection.db.collection(CHUNK_COLLECTION),
+      collection: db.collection(CHUNK_COLLECTION),
       indexName: cfg.vectorIndex,
     });
     const retriever = createRetriever({ vectorStore, embeddings });
-    const rows = [];
+    const rows: Row[] = [];
     for (const c of cases) {
       const hits = await retriever.search(c.question, { k: cfg.topK });
       rows.push({ id: c.id, rank: rankOf(hits, c.expectedPostId), retrieved: hits.map((h) => h.postId) });
@@ -78,13 +101,13 @@ async function retrievalLive(cases, cfg) {
 }
 
 // Answer quality: run the agent offline (fixture posts, memory store) and let a second model call judge.
-async function answerQuality(cases, posts, cfg) {
+async function answerQuality(cases: EvalCase[], posts: FixturePost[], cfg: AiConfig) {
   const embeddings = new LocalEmbeddings({ model: cfg.embeddingModel });
   const vectorStore = new MemoryVectorStore();
   const indexer = createIndexer({ vectorStore, embeddings, chunkSize: cfg.chunkSize, chunkOverlap: cfg.chunkOverlap });
   for (const p of posts) await indexer.indexPost(p);
   const deps = {
-    chatModel: (opts) => createChatModel(opts),
+    chatModel: createChatModel,
     embeddings,
     vectorStore,
     checkpointer: new MemorySaver(),
@@ -93,7 +116,7 @@ async function answerQuality(cases, posts, cfg) {
   const graph = await buildGraph(deps);
   const Verdict = z.object({ passes: z.boolean(), reason: z.string() });
   const judge = createChatModel({ effort: 'low' }).withStructuredOutput(Verdict, { method: 'jsonSchema' });
-  const results = [];
+  const results: { id: string; passes: boolean; reason: string }[] = [];
   for (const c of cases) {
     const state = await graph.invoke(turnInput(c.question), { configurable: { thread_id: `eval-${c.id}` } });
     const sourceIds = state.sources.map((s) => s.postId);
@@ -114,11 +137,11 @@ async function answerQuality(cases, posts, cfg) {
   return { results, passed: results.filter((r) => r.passes).length };
 }
 
-function printTable(rows) {
+function printTable(rows: Row[]) {
   const head = ['case', 'rank', 'hit'];
   const lines = rows.map((r) => [r.id, r.rank || '-', r.rank > 0 && r.rank <= getConfig().topK ? 'yes' : 'no']);
   const widths = head.map((h, i) => Math.max(h.length, ...lines.map((l) => String(l[i]).length)));
-  const fmt = (cells) => cells.map((c, i) => String(c).padEnd(widths[i])).join('  ');
+  const fmt = (cells: (string | number)[]) => cells.map((c, i) => String(c).padEnd(widths[i] ?? 0)).join('  ');
   console.log(fmt(head));
   console.log(widths.map((w) => '-'.repeat(w)).join('  '));
   for (const l of lines) console.log(fmt(l));
@@ -126,8 +149,8 @@ function printTable(rows) {
 
 async function main() {
   const cfg = getConfig();
-  const cases = await readJson('rag-cases.json');
-  const posts = await readJson('fixtures/posts.json');
+  const cases = await readJson<EvalCase[]>('rag-cases.json');
+  const posts = await readJson<FixturePost[]>('fixtures/posts.json');
   console.log(`RAG eval (${live ? 'live Atlas' : 'offline'}), ${cases.length} cases, k=${cfg.topK}`);
 
   const retrieval = live ? await retrievalLive(cases, cfg) : await retrievalOffline(cases, posts, cfg);
@@ -137,7 +160,9 @@ async function main() {
 
   const noKey = `skipped (no API key for LLM_PROVIDER=${cfg.provider})`;
   const notAsked = 'skipped (add --llm to run the agent and the judge; it spends API quota)';
-  let answers = { status: withLlm ? noKey : notAsked };
+  let answers: { status: string; passed?: number; total?: number; results?: unknown[] } = {
+    status: withLlm ? noKey : notAsked,
+  };
   if (withLlm && cfg.apiKey) {
     if (live) {
       console.log('Answer quality runs offline (fixture posts); the live flag only changes retrieval.');
@@ -166,6 +191,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('ai:eval failed:', err.message);
+  console.error('ai:eval failed:', err instanceof Error ? err.message : err);
   process.exit(1);
 });
