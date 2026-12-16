@@ -76,7 +76,7 @@ data "aws_iam_policy_document" "github_assume" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/${var.deploy_branch}"]
+      values   = ["${var.github_oidc_subject_prefix}:ref:refs/heads/${var.deploy_branch}"]
     }
   }
 }
