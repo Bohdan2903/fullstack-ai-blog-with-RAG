@@ -10,7 +10,7 @@ import { baseEnv, startApp, startDb, postJson, readJson, tokenFor, ALICE, type T
 
 interface AuthBody {
   accessToken: string;
-  user: { id: string; email: string; name: string; role: string };
+  user: { id: string; email: string; name: string; role: string; emailVerified: boolean };
 }
 interface ErrorBody {
   message: string;
@@ -57,7 +57,7 @@ describe('register and login', () => {
     const res = await register({ ...ANN, role: 'admin' });
     assert.equal(res.status, 201);
     const body = await readJson<AuthBody>(res);
-    assert.deepEqual({ ...body.user, id: '-' }, { id: '-', email: 'ann@example.com', name: 'Ann', role: 'user' });
+    assert.deepEqual({ ...body.user, id: '-' }, { id: '-', email: 'ann@example.com', name: 'Ann', role: 'user', emailVerified: false });
 
     const cookie = res.headers.getSetCookie().find((c) => c.startsWith('refresh_token=')) ?? '';
     for (const flag of [/HttpOnly/i, /Secure/i, /SameSite=Strict/i, /Path=\/api\/auth/i]) assert.match(cookie, flag);

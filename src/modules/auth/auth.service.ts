@@ -13,6 +13,7 @@ export interface PublicUser {
   email: string;
   name: string;
   role: Role;
+  emailVerified: boolean;
 }
 
 // A login, a registration or a refresh: the access token for the body, the refresh token for the cookie.
@@ -23,7 +24,13 @@ export interface Session {
   user: PublicUser;
 }
 
-const publicUser = (u: User): PublicUser => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+export const publicUser = (u: User): PublicUser => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  role: u.role,
+  emailVerified: u.emailVerifiedAt !== null,
+});
 
 const INVALID_LOGIN = 'Invalid email or password';
 
@@ -33,11 +40,11 @@ function isUniqueViolation(err: unknown): boolean {
   return code(err) === '23505' || code((err as { cause?: unknown })?.cause) === '23505';
 }
 
-type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
 
 class AuthService {
   // Inserts a refresh token row and builds the session. `db` may be a transaction.
-  private async issueSession(db: Tx | ReturnType<typeof getDb>, user: User): Promise<Session> {
+  async issueSession(db: Tx | ReturnType<typeof getDb>, user: User): Promise<Session> {
     const refreshToken = newRefreshToken();
     const refreshExpiresAt = new Date(Date.now() + getAuthConfig().refreshTokenDays * 24 * 3600 * 1000);
     await db.insert(refreshTokens).values({ userId: user.id, tokenHash: hashRefreshToken(refreshToken), expiresAt: refreshExpiresAt });
@@ -64,7 +71,8 @@ class AuthService {
   async login({ email, password }: LoginInput): Promise<Session> {
     const db = getDb();
     const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-    if (!user) {
+    // Unknown email, or a user without a password (Google sign-up): the same answer and work.
+    if (!user?.passwordHash) {
       await burnPasswordCheck(password);
       throw new HttpError(401, INVALID_LOGIN);
     }

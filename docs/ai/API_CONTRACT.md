@@ -15,7 +15,7 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 | POST | `/api/auth/logout` | - (refresh cookie) | `204`, the token is revoked and the cookie cleared | - |
 | GET | `/api/auth/me` | - (`Authorization: Bearer`) | `200` `User` | `401` |
 
-- `User` = `{ "id", "email", "name", "role" }`. `AuthResult` = `{ "accessToken", "user": User }`.
+- `User` = `{ "id", "email", "name", "role", "emailVerified" }`. `AuthResult` = `{ "accessToken", "user": User }`.
 - **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`. Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
 - **Refresh token**: 32 random bytes in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 30 days). Only its SHA-256 hash is stored. Each refresh deletes the old token and issues a new one; logout deletes it. A client must not run two refreshes at once (one shared in-flight promise).
 - **Validation** (zod, every endpoint with a body): `400 { "message": "Invalid request body", "errors": [{ "field", "message" }] }`. Register: `email` a valid address (stored lower-cased), `password` 8 to 72 characters, `name` 1 to 50 characters after trimming. Login: `email` and `password` non-empty.
@@ -23,6 +23,23 @@ Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats s
 - Login answers the same `401` for an unknown email and a wrong password.
 - `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load.
 - Missing or invalid access token on a protected route: `401 { "message": "Authentication required" }`. Logged in but not allowed: `403 { "message": "..." }`.
+
+### 0.1 Email verification, password reset, Google sign-in
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/api/auth/options` | - | `200 { "google": boolean, "email": boolean }`: which features this server has configured | - |
+| POST | `/api/auth/verify-email` | `{ "token" }` | `200 { "user": User }`, the email is now verified (no login needed: the link may open in another browser) | `400` validation, `400` "This link is invalid or has expired" |
+| POST | `/api/auth/resend-verification` | - (`Authorization: Bearer`) | `202 { "message" }` | `401`, `409` "Your email is already verified", `429` (one mail a minute per user, plus the IP limit), `503` email not configured |
+| POST | `/api/auth/forgot-password` | `{ "email" }` | `202 { "message": "If an account exists for this email, we sent a link to reset the password." }`, the same for unknown emails | `400` validation, `429`, `503` email not configured |
+| POST | `/api/auth/reset-password` | `{ "token", "password" }` | `204`. All sessions of the user end; they log in with the new password. The email counts as verified | `400` validation (password rules as on register), `400` "This link is invalid or has expired" |
+| GET | `/api/auth/google?returnTo=/path` | - (a page navigation, not fetch) | `302` to Google's consent page | not configured: `302` to `/login?error=google_unavailable` |
+| GET | `/api/auth/google/callback` | - (Google redirects here) | `302` to `returnTo` (a same-site path, default `/`) with the refresh cookie set; the client's usual refresh on page load then logs the user in | any failure: `302` to `/login?error=google` |
+
+- `User` gains `"emailVerified": boolean`. Nothing is blocked for unverified users; the client shows a banner with a resend button.
+- **Mail links** open SPA pages, which POST the token: `/verify-email?token=…` and `/reset-password?token=…` (built from `APP_URL`, never from the request's Host). Tokens: 32 random bytes, only a SHA-256 hash stored, single use; verify links last 24 hours, reset links 1 hour. A new verify or reset mail replaces the earlier link of the same kind.
+- Mail is sent through SMTP (`SMTP_USER`, `SMTP_PASS`; Gmail by default). Without it, a dev server prints the links to its console, and a production server has email off (`options.email = false`, the mail endpoints answer `503`, sign-up works without the verification mail).
+- **Google** (OpenID Connect, authorization code with PKCE, `state` and `nonce`): a known Google account logs in; otherwise an existing user with the same email is linked when Google says the email is verified (if that user had not verified their email, their password is removed and their sessions end, since whoever set it never proved they own the address); otherwise a new user is created with a verified email and no password. Users without a password log in with Google, or set one through "Forgot password". A password login for them is the usual `401`.
 
 Who may do what:
 
