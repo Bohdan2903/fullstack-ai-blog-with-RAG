@@ -3,40 +3,49 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createPost, getPost, imageUrl, toError, updatePost } from '../api';
 import { ErrorBox, Loading } from '../components/Status';
+import { useAuth } from '../auth/useAuth';
+import { canEditPost } from '../auth/permissions';
 import { MAX_TAGS, parseTagInput, tagProblem } from '../tags';
+import type { Post } from '../types';
 
 // The form keeps tags as the raw text the user types; they are parsed on submit.
+// The author is not a field: the server sets it from the logged-in user.
 interface FormFields {
-  author: string;
   title: string;
   content: string;
   tags: string;
 }
 
-const EMPTY: FormFields = { author: '', title: '', content: '', tags: '' };
+const EMPTY: FormFields = { title: '', content: '', tags: '' };
 
 export default function PostForm() {
   const id = useParams().id;
   const isEdit = Boolean(id);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [fields, setFields] = useState<FormFields>(EMPTY);
   const [currentPicture, setCurrentPicture] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(isEdit);
+  const [denied, setDenied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  // Load the post when editing.
+  // Load the post when editing. A post the user may not edit is not shown in the form.
   useEffect(() => {
     if (!id) return undefined;
     let cancelled = false;
     setLoading(true);
     getPost(id)
-      .then((post) => {
+      .then((post: Post) => {
         if (cancelled) return;
-        setFields({ author: post.author, title: post.title, content: post.content, tags: (post.tags ?? []).join(', ') });
+        if (!canEditPost(user, post)) {
+          setDenied(true);
+          return;
+        }
+        setFields({ title: post.title, content: post.content, tags: (post.tags ?? []).join(', ') });
         setCurrentPicture(post.picture || null);
       })
       .catch((err: unknown) => {
@@ -48,6 +57,7 @@ export default function PostForm() {
     return () => {
       cancelled = true;
     };
+    // user is read once per post load; the route guard already ensures someone is logged in.
   }, [id]);
 
   // Local preview of the picture chosen in the file input.
@@ -69,13 +79,12 @@ export default function PostForm() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const clean = {
-      author: fields.author.trim(),
       title: fields.title.trim(),
       content: fields.content.trim(),
       tags: parseTagInput(fields.tags),
     };
-    if (!clean.author || !clean.title || !clean.content) {
-      setError(new Error('Author, title and content are required.'));
+    if (!clean.title || !clean.content) {
+      setError(new Error('Title and content are required.'));
       return;
     }
     const problem = tagProblem(clean.tags);
@@ -95,6 +104,15 @@ export default function PostForm() {
   }
 
   if (loading) return <Loading>Loading post…</Loading>;
+  if (denied) {
+    return (
+      <section>
+        <h1>Edit post</h1>
+        <p className="notice">You can edit only your own posts.</p>
+        <Link to={`/posts/${id}`}>Back to the post</Link>
+      </section>
+    );
+  }
 
   const tagPreview = parseTagInput(fields.tags);
   const shownPicture = previewUrl || (currentPicture ? imageUrl(currentPicture) : null);
@@ -105,10 +123,6 @@ export default function PostForm() {
       <ErrorBox error={error} />
 
       <form className="form" onSubmit={onSubmit}>
-        <label>
-          Author
-          <input name="author" value={fields.author} onChange={onChange} required />
-        </label>
         <label>
           Title
           <input name="title" value={fields.title} onChange={onChange} required />

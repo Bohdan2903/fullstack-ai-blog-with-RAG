@@ -30,3 +30,6 @@ infra/.terraform/
 *.tfstate.*
 *.tfplan
 crash.log
+
+# Local PGlite database (no DATABASE_URL)
+.data/

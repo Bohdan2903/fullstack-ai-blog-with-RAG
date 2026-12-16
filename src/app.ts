@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import mongoose from 'mongoose';
 import fileUpload from 'express-fileupload';
+import cookieParser from 'cookie-parser';
 import router from './routes.ts';
 import { fileStorage } from './shared/storage/index.ts';
 import { MAX_UPLOAD_BYTES } from './modules/posts/files.service.ts';
@@ -44,6 +45,8 @@ export function createApp({ isDbReady = mongooseConnected }: AppOptions = {}) {
 
   app.get('/api/health', healthHandler(isDbReady));
   app.use(express.json());
+  // The refresh token cookie (/api/auth).
+  app.use(cookieParser());
   // Uploaded pictures at /<name>, served by the file storage (local disk: express.static).
   app.use(fileStorage.handler());
   // Over the limit the file is cut and marked `truncated`; FileService answers 413.

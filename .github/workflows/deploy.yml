@@ -86,6 +86,28 @@ jobs:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Production secrets: GitHub secrets (set with npm run env:push) -> SSM /posts-ai/env/*.
+      # Unset secrets change nothing; values are never printed. Keys: scripts/lib/prodEnv.ts.
+      - name: Copy secrets into SSM
+        run: node scripts/env-sync.ts
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+
       - name: Run deploy.sh on the instance (SSM Run Command)
         run: |
           set -euo pipefail

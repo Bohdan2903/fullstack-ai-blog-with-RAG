@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { deletePost, imageUrl, listPosts, listTags, toError } from '../api';
 import { ErrorBox, Loading } from '../components/Status';
+import { useAuth } from '../auth/useAuth';
+import { canEditPost } from '../auth/permissions';
 import ExpandableText from '../components/ExpandableText';
 import TagList from '../components/TagList';
 import Pagination from '../components/Pagination';
@@ -19,6 +21,7 @@ export default function PostsList() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [allTags, setAllTags] = useState<TagCount[]>([]);
   const [searchParams] = useSearchParams();
+  const { user } = useAuth();
   const tag = searchParams.get('tag') || '';
   const page = pageFrom(searchParams);
   const posts = result?.items ?? null;
@@ -60,7 +63,7 @@ export default function PostsList() {
     <section>
       <div className="page-head">
         <h1>Posts</h1>
-        <Link className="button" to="/posts/new">New post</Link>
+        {user && <Link className="button" to="/posts/new">New post</Link>}
       </div>
 
       {allTags.length > 0 && (
@@ -96,7 +99,10 @@ export default function PostsList() {
         <p className="empty">There is no page {page}. <Link to={tag ? `/?tag=${encodeURIComponent(tag)}` : '/'}>Go to the first page.</Link></p>
       )}
       {result && posts?.length === 0 && result.total === 0 && !tag && (
-        <p className="empty">No posts yet. <Link to="/posts/new">Write the first one.</Link></p>
+        <p className="empty">
+          No posts yet.{' '}
+          {user ? <Link to="/posts/new">Write the first one.</Link> : <Link to="/login" state={{ from: '/posts/new' }}>Log in to write one.</Link>}
+        </p>
       )}
       {result && posts?.length === 0 && result.total === 0 && tag && <p className="empty">No posts with this tag.</p>}
 
@@ -110,17 +116,19 @@ export default function PostsList() {
                 <p className="meta">by {post.author}</p>
                 <TagList tags={post.tags} active={tag} />
                 <ExpandableText text={post.content} className="excerpt" />
-                <div className="row">
-                  <Link to={`/posts/${post._id}/edit`}>Edit</Link>
-                  <button
-                    type="button"
-                    className="link-danger"
-                    disabled={deletingId === post._id}
-                    onClick={() => handleDelete(post)}
-                  >
-                    {deletingId === post._id ? 'Deleting…' : 'Delete'}
-                  </button>
-                </div>
+                {canEditPost(user, post) && (
+                  <div className="row">
+                    <Link to={`/posts/${post._id}/edit`}>Edit</Link>
+                    <button
+                      type="button"
+                      className="link-danger"
+                      disabled={deletingId === post._id}
+                      onClick={() => handleDelete(post)}
+                    >
+                      {deletingId === post._id ? 'Deleting…' : 'Delete'}
+                    </button>
+                  </div>
+                )}
               </div>
             </li>
           ))}

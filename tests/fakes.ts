@@ -19,6 +19,12 @@ import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.ts';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
 import { MemoryUsageRepo } from '../src/modules/ai/repos/usageRepo.ts';
 import { resetRateLimits } from '../src/modules/ai/rateLimit.ts';
+import { signAccessToken, type AuthUser } from '../src/modules/auth/tokens.ts';
+import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
+import { setDb } from '../src/modules/auth/db/index.ts';
+import { emailTokens, oauthAccounts, refreshTokens, users } from '../src/modules/auth/db/schema.ts';
+import { MemoryMailer, setMailer } from '../src/shared/mail/mailer.ts';
+import { resetMailCap } from '../src/modules/auth/accountMail.service.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
 
@@ -42,7 +48,20 @@ const AI_ENV_KEYS = [
   'AI_RATE_LIMIT_PER_MINUTE',
   'AI_ENABLED',
   'AI_DAILY_LIMIT',
+  'AI_USER_DAILY_LIMIT',
   'AI_QUOTA_COOLDOWN_SECONDS',
+  'AUTH_RATE_LIMIT_PER_MINUTE',
+  'REFRESH_TOKEN_DAYS',
+  // Mail and Google: never the real ones in tests.
+  'APP_URL',
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'MAIL_FROM',
+  'MAIL_DAILY_LIMIT',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
 ];
 
 // Sets env values (undefined removes a key) and returns a function that restores the previous state.
@@ -61,10 +80,57 @@ export function setEnv(values: EnvValues): () => void {
   };
 }
 
-// Clean AI env for each test: a fake key, default limits, nothing inherited from the shell.
+export const TEST_JWT_SECRET = 'test-jwt-secret-that-is-at-least-32-characters';
+
+// Clean env for each test: a fake AI key, a test JWT key, cheap bcrypt, default limits, nothing
+// inherited from the shell.
 export function baseEnv(overrides: EnvValues = {}): () => void {
   const cleared: EnvValues = Object.fromEntries(AI_ENV_KEYS.map((k) => [k, undefined]));
-  return setEnv({ ...cleared, ANTHROPIC_API_KEY: 'test-key', ...overrides });
+  return setEnv({
+    ...cleared,
+    ANTHROPIC_API_KEY: 'test-key',
+    JWT_SECRET: TEST_JWT_SECRET,
+    BCRYPT_COST: 4,
+    ...overrides,
+  });
+}
+
+// ---- Users and tokens ----
+
+// Users for tests that need a caller but no database: tokens are verified without a database read.
+export const ALICE: AuthUser = { id: '11111111-1111-4111-8111-111111111111', role: 'user', name: 'Alice' };
+export const BOB: AuthUser = { id: '22222222-2222-4222-8222-222222222222', role: 'user', name: 'Bob' };
+export const ADMIN: AuthUser = { id: '33333333-3333-4333-8333-333333333333', role: 'admin', name: 'Root' };
+
+// A valid access token for the user, signed with the JWT_SECRET that baseEnv sets. It works
+// outside a test too (e.g. at the top of a file), so the key is set just for the signing.
+export async function tokenFor(user: AuthUser = ALICE): Promise<string> {
+  const restore = setEnv({ JWT_SECRET: TEST_JWT_SECRET });
+  try {
+    return await signAccessToken(user);
+  } finally {
+    restore();
+  }
+}
+
+// An in-memory PostgreSQL (PGlite) with the real migrations applied, installed as the app's
+// database. `reset()` empties the tables between tests.
+export async function startDb(): Promise<DbHandle & { reset(): Promise<void> }> {
+  const handle = await connectPglite();
+  setDb(handle);
+  return {
+    ...handle,
+    async reset() {
+      await handle.db.delete(refreshTokens);
+      await handle.db.delete(emailTokens);
+      await handle.db.delete(oauthAccounts);
+      await handle.db.delete(users);
+    },
+    async close() {
+      setDb(undefined);
+      await handle.close();
+    },
+  };
 }
 
 // Deterministic 384-dim bag-of-words embedding. Each word maps to a bucket, then the vector is
@@ -303,6 +369,8 @@ export async function memoryWorld(posts: PostFixture[] = []) {
 
 export interface TestApp {
   url: string;
+  // Every mail the app sends during the test (nothing leaves the process).
+  mailer: MemoryMailer;
   close(): Promise<void>;
 }
 
@@ -312,16 +380,21 @@ export async function startApp(deps: Partial<AiDeps> = {}): Promise<TestApp> {
   setAiDeps({ threads: new MemoryThreadsRepo(), usage: new MemoryUsageRepo(), ...deps });
   resetRateLimits();
   resetUsageGuards();
+  const mailer = new MemoryMailer();
+  setMailer(mailer);
+  resetMailCap();
   const server = createApp().listen(0);
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('server has no port');
   return {
     url: `http://127.0.0.1:${address.port}`,
+    mailer,
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       resetAiDeps();
+      setMailer(undefined);
     },
   };
 }
@@ -379,11 +452,11 @@ export function mockModel(t: TestContext, model: object, method: string, impl: A
   return t.mock.method(model as unknown as Record<string, AnyFn>, method, impl);
 }
 
-// Sends a JSON body (or no body) to the app.
-export async function postJson(base: string, path: string, method: string, body?: unknown): Promise<Response> {
+// Sends a JSON body (or no body) to the app, with a bearer token when given.
+export async function postJson(base: string, path: string, method: string, body?: unknown, token?: string): Promise<Response> {
   return fetch(`${base}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }

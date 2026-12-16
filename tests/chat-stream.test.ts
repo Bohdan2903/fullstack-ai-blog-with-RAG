@@ -6,8 +6,11 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MemorySaver } from '@langchain/langgraph';
 import { MemoryThreadsRepo } from '../src/modules/ai/repos/threadsRepo.ts';
-import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson, readSse, streamedText, findChunk } from './fakes.ts';
+import { scriptedChat, standardScript, memoryWorld, baseEnv, startApp, postJson, readSse, streamedText, findChunk, tokenFor, ALICE } from './fakes.ts';
 import type { Responder, TestApp } from './fakes.ts';
+
+// The AI routes (except search) need a login: Alice's token.
+const token = await tokenFor();
 
 const POSTS = [
   { _id: '65a000000000000000000001', author: 'Ann', title: 'Cats', content: 'Cats sleep most of the day.' },
@@ -43,7 +46,7 @@ describe('POST /api/ai/chat', () => {
   test('the stream announces the UI message protocol and sends start, text, data-sources, finish, then [DONE]', async () => {
     const { deps } = await streamDeps(standardScript({ relevant: true, answers: [{ text: 'Cats sleep most of the day [1].' }] }));
     app = await startApp(deps);
-    const res = await postJson(app.url, '/api/ai/chat', 'POST', chatBody('Tell me about cats'));
+    const res = await postJson(app.url, '/api/ai/chat', 'POST', chatBody('Tell me about cats'), token);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
     assert.equal(res.headers.get('x-vercel-ai-ui-message-stream'), 'v1');
@@ -63,7 +66,7 @@ describe('POST /api/ai/chat', () => {
     const chunks = ['Cats sleep ', '[', '9', '] and cats ', '[', '1', '].', ' Tail [7]'];
     const { deps } = await streamDeps(standardScript({ relevant: true, answers: [{ text: chunks.join(''), chunks }] }));
     app = await startApp(deps);
-    const { raw, chunks: out } = await readSse(await postJson(app.url, '/api/ai/chat', 'POST', chatBody('Cats?')));
+    const { raw, chunks: out } = await readSse(await postJson(app.url, '/api/ai/chat', 'POST', chatBody('Cats?'), token));
     const text = streamedText(out);
     assert.doesNotMatch(raw, /\{\\?"(query|relevant)\\?"/, 'rewrite and grade JSON never reach the client');
     assert.doesNotMatch(text, /\[9\]|\[7\]/, 'unsourced markers are removed');
@@ -77,7 +80,7 @@ describe('POST /api/ai/chat', () => {
       throw new Error('model down');
     });
     app = await startApp(failing.deps);
-    const res = await postJson(app.url, '/api/ai/chat', 'POST', chatBody('Cats?'));
+    const res = await postJson(app.url, '/api/ai/chat', 'POST', chatBody('Cats?'), token);
     assert.equal(res.status, 200);
     const { chunks, raw } = await readSse(res);
     assert.equal(findChunk(chunks, 'error')?.errorText, 'The answer could not be generated.');
@@ -105,7 +108,7 @@ describe('POST /api/ai/chat', () => {
     const client = new AbortController();
     const pending = fetch(`${app.url}/api/ai/chat`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify(chatBody('Cats?', 'gone')),
       signal: client.signal,
     }).then((r) => r.text());
@@ -117,6 +120,6 @@ describe('POST /api/ai/chat', () => {
     await sleep(200);
 
     assert.equal(aborting.chat.of('answer').length, 1, 'no further model calls after the abort');
-    assert.deepEqual(await aborting.deps.threads.list(), [], 'the aborted turn is not saved');
+    assert.deepEqual(await aborting.deps.threads.list(ALICE.id), [], 'the aborted turn is not saved');
   });
 });

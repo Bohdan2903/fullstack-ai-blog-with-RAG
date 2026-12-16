@@ -5,13 +5,14 @@
 
 **Live demo: https://bohdan29-blog.duckdns.org** (AWS EC2, deployed by GitHub Actions)
 
-A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **MongoDB Atlas**) with a **React** client, extended into a small AI engineering project and deployed to **AWS** by **GitHub Actions**. Readers browse posts by tag and page, and an **"Ask the blog"** agent answers questions about the posts with numbered citations.
+A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **MongoDB Atlas**, **PostgreSQL** for users) with a **React** client, extended into a small AI engineering project and deployed to **AWS** by **GitHub Actions**. Readers browse posts by tag and page; signed-in users write their own posts, and an **"Ask the blog"** agent answers questions about the posts with numbered citations.
 
 ## Stack
 
 | Layer | Technologies |
 |---|---|
-| Backend | Node.js 22 (runs TypeScript directly, no build step) · Express 5 · Mongoose · MongoDB Atlas |
+| Backend | Node.js 22 (runs TypeScript directly, no build step) · Express 5 · Mongoose · MongoDB Atlas · zod |
+| Auth | PostgreSQL (Neon) · Drizzle ORM and migrations · JWT (jose) · bcrypt · Google sign-in (OpenID Connect, PKCE) · mail via nodemailer (Gmail SMTP) · httpOnly refresh cookie · PGlite for tests and local runs |
 | AI | LangGraph.js · LangChain.js · Vercel AI SDK 7 · Claude Opus 5.5 or Gemini (`LLM_PROVIDER`) · local embeddings with Transformers.js · Atlas Vector Search |
 | Frontend | React 19 · TypeScript · Vite · React Router · AI SDK `useChat` |
 | Quality | TypeScript 7 (`strict`) · `node:test` offline tests · offline RAG eval (hit rate at k, MRR) |
@@ -19,21 +20,31 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 
 ## What's done
 
+**Users and roles**
+- Sign-up, login, logout; roles `user` and `admin` (`npm run auth:make-admin -- <email>`)
+- Email verification and password reset by mail: single-use links (only a hash stored), the same answer for unknown emails, one mail a minute per user
+- Sign in with Google (OpenID Connect: authorization code with PKCE, `state`, `nonce`, ID token checked against Google's keys); links to an existing account only through a verified email
+- Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL
+- Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
+- Request bodies validated with zod: `400` with a message per field
+- A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only
+- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
+
 **Blog**
-- Posts CRUD with image upload (type and size checked, stored behind a storage interface that is ready for S3)
+- Posts CRUD with image upload (type and size checked; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
 - Tags (up to 5 per post, filter by tag, tag counts) and pagination (`?page=&limit=&tag=`)
 - React UI: post list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags
 
 **AI**
 - **RAG**: every post is split into chunks, embedded locally and stored in Atlas Vector Search; the index follows every create, update and delete
 - **Agent** (LangGraph): rewrite the question → retrieve → grade → answer with citations, or use tools (posts by author, list, get post), or say the blog has no answer; memory per thread
-- **Streaming chat** in the AI SDK UI message format, with saved chats in a sidebar
-- **Spending guards** on the routes that call a model: kill switch (`AI_ENABLED`), daily limit counted in MongoDB, cooldown after a provider `429`, per-IP rate limit, token cap
+- **Streaming chat** in the AI SDK UI message format, with saved chats in a sidebar; each user sees only their own chats
+- **Spending guards** on the routes that call a model: login required, kill switch (`AI_ENABLED`), daily limits per user and for the app counted in MongoDB, cooldown after a provider `429`, per-IP rate limit, token cap
 
 **Engineering**
 - Feature modules (`src/modules/<feature>/`: routes → controller → service), shared HTTP errors and storage
 - The whole codebase in TypeScript (API, scripts, tests, client), type-checked in CI
-- Offline tests (no database, no LLM calls) and an offline RAG eval
+- Offline tests (no external database, no LLM calls; auth runs on an in-memory PostgreSQL with the real migrations) and an offline RAG eval
 - Docker images, CI on every PR (typecheck, tests, client build, container smoke test), CD to EC2 on every merge to `master`, infrastructure as code in Terraform, secrets in SSM (never in GitHub or the images)
 
 LLM: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-lite-latest`, free tier; the live demo uses it). Embeddings run locally (`Xenova/all-MiniLM-L6-v2`), so indexing and search need no API key.
@@ -127,12 +138,18 @@ Full design: `docs/ai/ARCHITECTURE.md`. Requirements and acceptance criteria: `d
 src/
   index.ts                  # entry: connects to MongoDB and starts the server
   app.ts                    # Express app (createApp), used by index.ts and tests; /api/health
-  routes.ts                 # /api router: one sub-router per module (posts, ai; auth next)
+  routes.ts                 # /api router: one sub-router per module (auth, posts, ai)
   config/paths.ts           # project root and the uploads folder, independent of the cwd
   shared/
-    http/                   # HttpError and the JSON error handler / 404
-    storage/                # FileStorage interface + LocalDiskStorage (an S3 storage plugs in here)
+    http/                   # HttpError, the JSON error handler / 404, zod body validation, rate limit
+    storage/                # FileStorage interface: LocalDiskStorage, S3Storage (FILE_STORAGE=s3)
+    mail/                   # Mailer interface: SMTP (nodemailer), console, memory
   modules/
+    auth/                   # auth.routes, controller, service, middleware (requireAuth),
+                            # tokens (JWT), passwords (bcrypt), schemas (zod)
+                            # accountMail.service (verify, reset), google + googleAuth.service
+      db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations
+    admin/                  # admin.routes (requireAuth + requireRole), stats and user roles
     posts/                  # posts.routes, posts.controller, posts.service, post.model (Mongoose),
                             # files.service (picture validation and naming, uses FileStorage)
     ai/                     # ai.routes, ai.controller, ai.service, rateLimit, config, errors,
@@ -141,14 +158,14 @@ src/
       agent/                # LangGraph graph, tools, prompts, models (LangChain),
                             # languageModel (AI SDK), stream (UI message stream), actions
       repos/                # postsRepo (posts for the agent's tools), threadsRepo (saved chats)
-scripts/              # create-index, reindex, eval-rag
+scripts/              # create-index, reindex, eval-rag, make-admin
 eval/                 # rag-cases.json, fixtures/posts.json, results/ (git-ignored)
 client/               # React + Vite UI (separate package): posts, "Ask the blog" with saved chats
 tests/                # offline node:test suites and fakes
-static/               # uploaded images
+static/               # uploaded images (local disk storage)
 Dockerfile            # API image (model baked in, non-root, healthcheck)
 client/Dockerfile     # web image: Vite build served by Caddy (client/Caddyfile proxies /api)
-docker-compose.yml    # api + web on http://localhost:8080
+docker-compose.yml    # api + web + postgres on http://localhost:8080
 .github/workflows/    # ci.yml: tests, builds, smoke test; deploy.yml: ECR + EC2 rollout
 infra/                # Terraform: EC2, ECR, IAM (GitHub OIDC), SSM parameters, logs
 deploy/               # production compose file and the deploy script run on the server
@@ -218,13 +235,15 @@ flowchart LR
   ECR --> EC2
   SSM[(SSM Parameter Store)] -->|env, secrets| A
   A --> ATLAS[(MongoDB Atlas)]
+  A --> NEON[(PostgreSQL Neon)]
+  A -->|pictures, instance role| S3[(S3 private bucket)]
   EC2 -->|awslogs| CW[(CloudWatch Logs)]
 ```
 
 - **Infrastructure as code** (`infra/`, Terraform, S3 state with native locking): EC2 with an Elastic IP, a security group with only 80/443 open (no SSH, shell via Session Manager), ECR repositories with lifecycle rules, IAM roles, SSM parameters and a CloudWatch log group.
 - **No AWS keys in GitHub**: the deploy workflow gets short-lived credentials through OIDC. The IAM role trusts only this repository's `master` branch and may only push to the two ECR repositories and run a command on this one instance.
 - **Rollout**: after CI passes on `master`, `deploy.yml` builds arm64 images on a native arm runner, tags them with the commit SHA, pushes them to ECR, then runs `deploy/deploy.sh` on the instance through SSM. The script writes `api.env` from Parameter Store, pulls the images, starts them with `docker compose up --wait` and the workflow checks `/api/health` on the public URL.
-- **Secrets** (`DB_URL`, `GEMINI_API_KEY`) are SecureString parameters. Terraform creates placeholders only, so the values never reach the state.
+- **Secrets** (`DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL`, `JWT_SECRET`) are SecureString parameters. Terraform creates placeholders only, so the values never reach the state.
 - **HTTPS**: the domain (`domain` in `infra/variables.tf`, a free DuckDNS subdomain) points at the Elastic IP, and Caddy gets and renews a Let's Encrypt certificate itself.
 - **Cost guard**: a monthly AWS Budget with e-mail alerts; t4g.micro with `standard` CPU credits, so a CPU spike is throttled, not billed.
 
@@ -233,13 +252,24 @@ First-time setup:
 ```bash
 export AWS_PROFILE=pet
 infra/bootstrap-state.sh                       # once: S3 bucket for the Terraform state
-cd infra && terraform init && terraform apply  # ~29 resources
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/DB_URL --value '...'
-aws ssm put-parameter --overwrite --type SecureString --name /posts-ai/env/GEMINI_API_KEY --value '...'
+cd infra && terraform init && terraform apply  # ~29 resources; secrets start as CHANGE_ME
+cd .. && cp .env.example .env.prod             # fill in the production secrets (git- and docker-ignored)
+npm run env:push -- --no-deploy                # .env.prod -> GitHub secrets (needs: brew install gh && gh auth login)
 # add the public_ip output to MongoDB Atlas > Network Access, then push to master
 ```
 
+Production secrets live as GitHub secrets, and every Deploy run copies them into SSM `/posts-ai/env/*` before rolling out (`scripts/env-sync.ts`; the log shows names only). To change one later, edit `.env.prod` and run `npm run env:push`: it sets the secrets and starts the Deploy workflow (or set a secret in the GitHub UI and run Deploy by hand). Only these keys travel that way (`scripts/lib/prodEnv.ts`): `DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL` (Neon, the direct address), `JWT_SECRET` (`openssl rand -base64 48`), `ANTHROPIC_API_KEY`, and optional mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`) and Google sign-in (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`); without them those features are off. Everything else in `.env.prod` is listed and ignored: settings (AI limits, model, storage, `APP_URL`) are Terraform's (`app_settings` in `infra/variables.tf`). Empty values change nothing and nothing is deleted: remove a value with `gh secret delete NAME` and `aws ssm delete-parameter --name /posts-ai/env/NAME`. Template placeholders (`<user>`, `CHANGE_ME`), a short `JWT_SECRET` and Neon's pooled address are refused before anything is sent.
+
 With `aws login` credentials, Terraform may need them exported first: `eval "$(aws configure export-credentials --format env)"`.
+
+Moving the pictures from the server's disk to S3 (once, through a Session Manager shell on the instance): `terraform apply` creates the bucket and sets `FILE_STORAGE=s3`, then copy the `uploads` volume before and again after the deploy that switches to S3 (`sync` copies only what is missing):
+
+```bash
+docker volume inspect posts-ai_uploads --format '{{ .Mountpoint }}'   # usually /var/lib/docker/volumes/posts-ai_uploads/_data
+sudo aws s3 sync /var/lib/docker/volumes/posts-ai_uploads/_data s3://$(aws ssm get-parameter --name /posts-ai/env/S3_BUCKET --query Parameter.Value --output text)/ --exclude .gitkeep
+```
+
+The volume stays in the compose file as the way back: unset `FILE_STORAGE` and redeploy.
 
 ### Choosing the LLM
 
@@ -258,7 +288,18 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 |---|---|---|---|
 | `DB_URL` | yes | - | MongoDB connection string |
 | `PORT` | no | `5050` | HTTP port |
+| `DATABASE_URL` | in production | - | PostgreSQL for users and refresh tokens (Neon in production). Without it, outside production, an embedded PGlite in `PGLITE_DIR` (`.data/pglite`) is used. Migrations run on start |
+| `JWT_SECRET` | in production | random per start | Access-token signing key, at least 32 characters |
+| `BCRYPT_COST` | no | `12` | bcrypt work factor (4 to 15) |
+| `REFRESH_TOKEN_DAYS` | no | `30` | Refresh token lifetime |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Register and login per client IP per minute (refresh: six times that, since the client refreshes on every page load); `0` turns it off |
+| `APP_URL` | in production, for mail and Google | `http://localhost:5173` | The site's public origin: links in mails and the Google redirect URI. Terraform sets it in production |
+| `SMTP_USER`, `SMTP_PASS` | no | - | Outgoing mail (Gmail: the address and an app password). Without them a dev server prints mails to the console and a production server has mail off |
+| `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | no | `smtp.gmail.com`, `465`, `SMTP_USER` | Another SMTP server, or a sender name |
+| `MAIL_DAILY_LIMIT` | no | `100` | Mails per UTC day for the whole app (per process); over it, mails are skipped. Mails contain no user-written text, so sign-ups cannot turn them into spam |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | - | Google sign-in (OAuth client, redirect URI `<APP_URL>/api/auth/google/callback`). Without them the button is hidden |
 | `TRUST_PROXY` | no | - | Express `trust proxy` behind a reverse proxy: a hop count (`1`), `true` or an address list. Without it the AI rate limit sees the proxy's IP, not the client's. `docker-compose.yml` sets `1` |
+| `FILE_STORAGE` | no | local disk | `s3` stores pictures in `S3_BUCKET` (region `S3_REGION`) with the default AWS credentials (the EC2 instance role). Terraform sets all three in production. Do not set it locally |
 | `LLM_PROVIDER` | no | `anthropic` | `anthropic` (Claude) or `gemini` |
 | `ANTHROPIC_API_KEY` | with `anthropic` | - | Anthropic API key. Without the selected provider's key the AI routes return `503` |
 | `ANTHROPIC_MODEL` | no | `claude-opus-5-5` | Claude model |
@@ -270,6 +311,7 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `AI_RATE_LIMIT_PER_MINUTE` | no | `20` | Model-calling requests per minute per client IP; `0` turns it off |
 | `AI_ENABLED` | no | `true` | `false` pauses the model-calling routes (`503`) even with a key set; posts and search keep working |
 | `AI_DAILY_LIMIT` | no | `200` | Model-calling requests per UTC day for the whole app, counted in MongoDB; over it `429` until midnight UTC. `0` turns it off |
+| `AI_USER_DAILY_LIMIT` | no | `30` | Model-calling requests per UTC day for one user; `0` turns it off |
 | `AI_QUOTA_COOLDOWN_SECONDS` | no | `300` | After the provider answers `429`, how long the app answers `429` itself instead of calling it again |
 | `RAG_TOP_K` | no | `4` | Posts retrieved per question |
 | `AI_EMBEDDING_MODEL` | no | `Xenova/all-MiniLM-L6-v2` | Local embedding model (must produce 384 dimensions) |
@@ -284,7 +326,9 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `npm run dev` | Start the server with `node --watch` (restarts on file changes) |
 | `npm start` | Start the server (`node src/index.ts`) |
 | `npm run typecheck` | Type-check the project with `tsc --noEmit` |
-| `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key |
+| `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key (PostgreSQL runs in memory) |
+| `npm run db:generate` | Generate a SQL migration from `src/modules/auth/db/schema.ts` (drizzle-kit) |
+| `npm run auth:make-admin -- <email>` | Give a registered user the admin role (`--revoke` takes it back) |
 | `npm run ai:create-index` | Create the Atlas vector index and the `postId` index, wait until queryable |
 | `npm run ai:reindex` | Delete all chunks and re-index every post (idempotent) |
 | `npm run ai:eval` | Offline RAG eval: hit rate at k, MRR. No MongoDB, no LLM calls |
@@ -294,7 +338,33 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 
 ## API
 
-Base URL: `/api`. Errors are `{ "message": "..." }`.
+Base URL: `/api`. Errors are `{ "message": "..." }`; invalid bodies are `400` with `errors: [{ field, message }]`.
+
+Reading posts and semantic search are public. Writing posts and every route that calls a model need `Authorization: Bearer <accessToken>` (`401` without it; `403` for someone else's post).
+
+### Auth
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/auth/register` | `{ email, password, name }` → `201 { accessToken, user }` and the refresh cookie. Always role `user` |
+| POST | `/auth/login` | `{ email, password }` → `{ accessToken, user }` and the refresh cookie |
+| POST | `/auth/refresh` | Uses the cookie, rotates it, returns a new `{ accessToken, user }` |
+| POST | `/auth/logout` | Revokes the refresh token, clears the cookie (`204`) |
+| GET | `/auth/me` | The current user |
+| GET | `/auth/options` | `{ google, email }`: which sign-in features the server has configured |
+| POST | `/auth/verify-email` | `{ token }` from the mail link → the user, now verified |
+| POST | `/auth/resend-verification` | A new verification mail (login, one a minute) |
+| POST | `/auth/forgot-password` | `{ email }` → `202`, the same whether or not the account exists |
+| POST | `/auth/reset-password` | `{ token, password }` → `204`, every session ends |
+| GET | `/auth/google` → `/auth/google/callback` | Google sign-in (page navigations, not fetch) |
+
+### Admin (role `admin`; `401` without a login, `403` for other users)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/admin/stats` | Users, posts, chats, AI usage (today, last 7 days, top users), settings |
+| GET | `/admin/users?page=&limit=&q=` | Users, newest first, search by email or name |
+| PATCH | `/admin/users/:id/role` | `{ role: "user" \| "admin" }`; not your own role; taking admin away ends their sessions |
 
 `GET /health` returns `200 {"status":"ok","db":"up"}` while MongoDB is connected and `503` otherwise. Docker and deploy checks use it.
 
@@ -302,14 +372,14 @@ Base URL: `/api`. Errors are `{ "message": "..." }`.
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/posts` | Create a post (JSON, or `multipart/form-data` with an optional `picture`: PNG, JPEG, GIF, WebP or AVIF, up to 5 MB). Optional `tags`: up to 5, an array or a comma-separated string |
+| POST | `/posts` | Create a post as the logged-in user (JSON, or `multipart/form-data` with an optional `picture`: PNG, JPEG, GIF, WebP or AVIF, up to 5 MB). Optional `tags`: up to 5, an array or a comma-separated string |
 | GET | `/posts?page=&limit=&tag=` | One page of posts, newest first: `{ items, total, page, limit, pages }` (10 per page by default, at most 50); `tag` filters |
 | GET | `/posts/tags` | The most used tags with post counts |
 | GET | `/posts/:id` | Get a post by id |
-| PUT | `/posts` | Update a post (JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
-| DELETE | `/posts/:id` | Delete a post by id |
+| PUT | `/posts` | Update a post (owner or admin; JSON or `multipart/form-data`, with `_id`; without a file the picture is kept) |
+| DELETE | `/posts/:id` | Delete a post (owner or admin) |
 
-Uploaded images are served at `http://localhost:5050/<filename>`.
+Uploaded images are served at `http://localhost:5050/<filename>`, from the local disk or, with `FILE_STORAGE=s3`, streamed from the private bucket (only `GET`/`HEAD` of a stored name reaches S3; cached for a year, since names never change).
 
 ### AI
 
@@ -320,40 +390,44 @@ Uploaded images are served at `http://localhost:5050/<filename>`.
 | POST | `/ai/posts/:id/summary` | Two to four sentence summary of a post |
 | POST | `/ai/posts/:id/tags` | 3 to 6 suggested tags (not saved) |
 | GET | `/ai/search?q=&limit=&author=` | Semantic search, no LLM, works without an API key |
-| GET | `/ai/threads` | Saved chats, newest first (no API key needed) |
+| GET | `/ai/threads` | The user's saved chats, newest first (no API key needed) |
 | GET | `/ai/threads/:id` | A saved chat as AI SDK UI messages, for `useChat({ messages })` |
 | DELETE | `/ai/threads/:id` | Delete a chat and the agent's memory of it |
 
 ### Examples
 
 ```bash
-# create a post with a picture
-curl -X POST http://localhost:5050/api/posts \
-  -F author="John" -F title="Hello" -F content="First post" \
-  -F picture=@./image.jpg
+# sign up (or log in) and keep the access token
+TOKEN=$(curl -s -X POST http://localhost:5050/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "john@example.com", "password": "a long password", "name": "John"}' | jq -r .accessToken)
+
+# create a post with a picture (the author is the logged-in user)
+curl -X POST http://localhost:5050/api/posts -H "Authorization: Bearer $TOKEN" \
+  -F title="Hello" -F content="First post" -F picture=@./image.jpg
 
 # update a post, keeping its picture (no file sent)
-curl -X PUT http://localhost:5050/api/posts \
+curl -X PUT http://localhost:5050/api/posts -H "Authorization: Bearer $TOKEN" \
   -F _id="<post id>" -F title="Hello again"
 
 # ask the blog
-curl -X POST http://localhost:5050/api/ai/ask \
+curl -X POST http://localhost:5050/api/ai/ask -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"question": "What did the blog say about vector indexes?"}'
 
 # ask with memory for a thread (the same threadId keeps the conversation)
-curl -X POST http://localhost:5050/api/ai/ask \
+curl -X POST http://localhost:5050/api/ai/ask -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"question": "And what about the chunk size?", "threadId": "demo-thread-1"}'
 
 # stream a chat turn (SSE, the Vercel AI SDK UI message format)
-curl -N -X POST http://localhost:5050/api/ai/chat \
+curl -N -X POST http://localhost:5050/api/ai/chat -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"threadId": "7b1f2c0e-1111-4d2a-9a7e-0c1b2a3d4e5f", "messages": [{"id": "m1", "role": "user", "parts": [{"type": "text", "text": "Who wrote about LangGraph?"}]}]}'
 
 # summary and tags for a post
-curl -X POST http://localhost:5050/api/ai/posts/<post id>/summary
-curl -X POST http://localhost:5050/api/ai/posts/<post id>/tags
+curl -X POST http://localhost:5050/api/ai/posts/<post id>/summary -H "Authorization: Bearer $TOKEN"
+curl -X POST http://localhost:5050/api/ai/posts/<post id>/tags -H "Authorization: Bearer $TOKEN"
 
 # semantic search
 curl "http://localhost:5050/api/ai/search?q=vector%20index%20dimensions&limit=3"
@@ -384,6 +458,6 @@ The feature was built by a small team of agents, each with a written role. An an
 
 ## Notes
 
-- There is no authentication yet. Saved chats are shared by everyone who opens the app, because there are no users.
+- Users live in PostgreSQL; posts, vectors and chats stay in MongoDB and refer to the user's id. The access token is checked without a database read, so a role change applies at the next refresh (within 15 minutes).
 - Spending guards on the routes that call a model, cheapest first: a kill switch (`AI_ENABLED`), a cooldown after a provider `429` (no more requests to a provider that is refusing them), a per-IP rate limit, and an app-wide daily limit counted atomically in MongoDB, so it survives restarts and deploys. Each refusal is a clear JSON message with `Retry-After`; search keeps working. In production the provider is Gemini on the free tier (no billing on its Google project), and the AWS account is on the Free plan, which cannot incur charges.
 - Post content is treated as data. The agent ignores instructions found inside posts and cites only the posts it read.

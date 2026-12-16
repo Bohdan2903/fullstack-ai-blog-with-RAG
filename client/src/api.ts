@@ -1,4 +1,5 @@
 // Thin client for the REST API. All paths are relative, the Vite dev server proxies them to the backend.
+import { authorizedFetch } from './auth/session';
 import type {
   ErrorBody,
   Post,
@@ -9,6 +10,7 @@ import type {
   TagsResponse,
   ThreadDetail,
   ThreadSummary,
+  ValidationIssue,
 } from './types';
 
 const BASE = '/api';
@@ -20,11 +22,14 @@ export function toError(err: unknown): Error {
 
 export class ApiError extends Error {
   status: number;
+  // Field problems of a 400 validation response; undefined for every other error.
+  errors?: ValidationIssue[];
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, errors?: ValidationIssue[]) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.errors = errors;
   }
 }
 
@@ -37,14 +42,30 @@ function messageOf(data: unknown): string | undefined {
   return undefined;
 }
 
+// The `errors` list of a validation body, or undefined. The body is untrusted JSON.
+function validationIssuesOf(data: unknown): ValidationIssue[] | undefined {
+  if (typeof data !== 'object' || data === null || !('errors' in data) || !Array.isArray(data.errors)) return undefined;
+  const issues = data.errors.filter(
+    (e): e is ValidationIssue =>
+      typeof e === 'object' && e !== null && typeof e.field === 'string' && typeof e.message === 'string',
+  );
+  return issues.length > 0 ? issues : undefined;
+}
+
 interface RequestOptions {
   method?: string;
   json?: unknown;
   form?: FormData;
+  // false for login, register and logout: no Bearer token, no refresh on 401.
+  auth?: boolean;
 }
 
 // The caller states the response type; the API is trusted to match docs/ai/API_CONTRACT.md.
-async function request<T>(path: string, { method = 'GET', json, form }: RequestOptions = {}): Promise<T> {
+// Exported for the auth endpoints (src/auth/authApi.ts).
+export async function request<T>(
+  path: string,
+  { method = 'GET', json, form, auth = true }: RequestOptions = {},
+): Promise<T> {
   const headers: Record<string, string> = {};
   const init: RequestInit = { method, headers };
   if (json !== undefined) {
@@ -55,7 +76,7 @@ async function request<T>(path: string, { method = 'GET', json, form }: RequestO
 
   let res: Response;
   try {
-    res = await fetch(BASE + path, init);
+    res = await authorizedFetch(BASE + path, init, { auth });
   } catch {
     throw new ApiError('Cannot reach the server. Is the backend running?', 0);
   }
@@ -72,7 +93,8 @@ async function request<T>(path: string, { method = 'GET', json, form }: RequestO
     if (res.status === 503) {
       throw new ApiError(messageOf(data) || 'AI features are not configured', 503);
     }
-    throw new ApiError(messageOf(data) || `Request failed (${res.status})`, res.status);
+    const errors = res.status === 400 ? validationIssuesOf(data) : undefined;
+    throw new ApiError(messageOf(data) || `Request failed (${res.status})`, res.status, errors);
   }
   return data as T;
 }

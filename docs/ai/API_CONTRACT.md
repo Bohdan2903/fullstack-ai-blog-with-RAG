@@ -1,7 +1,89 @@
 # API contract
 
 Base URL: `/api`. JSON in and out unless stated. Errors: `{ "message": "..." }`.
+
+Errors common to every route:
+- Broken JSON: `400` "Invalid JSON body". JSON that is not an object (an array, a string): `400` "The request body must be a JSON object". Over 100 KB of JSON: `413` "Request body is too large".
+- A database that cannot be reached (PostgreSQL or MongoDB): `503` "The service is temporarily unavailable. Try again in a moment." with `Retry-After: 5`. Any other unexpected error: `500` "Internal server error". The details are only logged, as `[error] <METHOD> <path>: <description>` without query parameters, so no email, hash or token reaches the logs.
+- `401` from a protected route carries `WWW-Authenticate: Bearer` (no token) or `Bearer error="invalid_token"` (a token that is invalid or expired).
 Existing post endpoints are unchanged except `PUT /api/posts` (multipart support, see section 1).
+
+## 0. Authentication and roles
+
+Users live in PostgreSQL (`users`, `refresh_tokens`); posts, vectors and chats stay in MongoDB and refer to a user by id (uuid). Roles: `user` (default) and `admin`.
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| POST | `/api/auth/register` | `{ "email", "password", "name" }` | `201` `AuthResult` + refresh cookie | `400` validation, `409` email taken, `429` |
+| POST | `/api/auth/login` | `{ "email", "password" }` | `200` `AuthResult` + refresh cookie | `400` validation, `401` "Invalid email or password", `429` |
+| POST | `/api/auth/refresh` | - (refresh cookie) | `200` `AuthResult` + a new refresh cookie (rotation) | `401` missing, unknown or expired token (cookie cleared), `429` |
+| POST | `/api/auth/logout` | - (refresh cookie) | `204`, the token is revoked and the cookie cleared | - |
+| GET | `/api/auth/me` | - (`Authorization: Bearer`) | `200` `User` | `401` |
+
+- `User` = `{ "id", "email", "name", "role", "emailVerified" }`. `AuthResult` = `{ "accessToken", "user": User }`.
+- **Access token**: a JWT (HS256, `JWT_SECRET`), valid 15 minutes, claims `sub` (user id), `role`, `name`. Sent as `Authorization: Bearer <token>`. The client keeps it in memory only (not localStorage) and restores the session on page load with `POST /api/auth/refresh`.
+- **Refresh token**: 32 random bytes in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, 30 days). Only its SHA-256 hash is stored. Each refresh deletes the old token and issues a new one; logout deletes it. A client must not run two refreshes at once (one shared in-flight promise).
+- **Validation** (zod, every endpoint with a body): `400 { "message": "Invalid request body", "errors": [{ "field", "message" }] }`. Register: `email` a valid address (stored lower-cased), `password` 8 to 72 characters, `name` 1 to 50 characters after trimming. Login: `email` and `password` non-empty.
+- Registration always creates role `user`; a `role` in the body is ignored. The first admin is set with `npm run auth:make-admin -- <email>`.
+- Login answers the same `401` for an unknown email and a wrong password.
+- `register` and `login` share a per-IP rate limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10); `refresh` has its own, six times larger, because the client refreshes on every page load.
+- Missing or invalid access token on a protected route: `401 { "message": "Authentication required" }`. Logged in but not allowed: `403 { "message": "..." }`.
+
+### 0.1 Email verification, password reset, Google sign-in
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/api/auth/options` | - | `200 { "google": boolean, "email": boolean }`: which features this server has configured | - |
+| POST | `/api/auth/verify-email` | `{ "token" }` | `200 { "user": User }`, the email is now verified (no login needed: the link may open in another browser) | `400` validation, `400` "This link is invalid or has expired" |
+| POST | `/api/auth/resend-verification` | - (`Authorization: Bearer`) | `202 { "message" }` | `401`, `409` "Your email is already verified", `429` (one mail a minute per user, plus the IP limit), `503` email not configured |
+| POST | `/api/auth/forgot-password` | `{ "email" }` | `202 { "message": "If an account exists for this email, we sent a link to reset the password." }`, the same for unknown emails | `400` validation, `429`, `503` email not configured |
+| POST | `/api/auth/reset-password` | `{ "token", "password" }` | `204`. All sessions of the user end; they log in with the new password. The email counts as verified | `400` validation (password rules as on register), `400` "This link is invalid or has expired" |
+| GET | `/api/auth/google?returnTo=/path` | - (a page navigation, not fetch) | `302` to Google's consent page | not configured: `302` to `/login?error=google_unavailable` |
+| GET | `/api/auth/google/callback` | - (Google redirects here) | `302` to `returnTo` (a same-site path, default `/`) with the refresh cookie set; the client's usual refresh on page load then logs the user in | any failure: `302` to `/login?error=google` |
+
+- `User` gains `"emailVerified": boolean`. Nothing is blocked for unverified users; the client shows a banner with a resend button.
+- **Mail links** open SPA pages, which POST the token: `/verify-email?token=…` and `/reset-password?token=…` (built from `APP_URL`, never from the request's Host). Tokens: 32 random bytes, only a SHA-256 hash stored, single use; verify links last 24 hours, reset links 1 hour. A new verify or reset mail replaces the earlier link of the same kind.
+- Mail is sent through SMTP (`SMTP_USER`, `SMTP_PASS`; Gmail by default). Without it, a dev server prints the links to its console, and a production server has email off (`options.email = false`, the mail endpoints answer `503`, sign-up works without the verification mail).
+- **Google** (OpenID Connect, authorization code with PKCE, `state` and `nonce`): a known Google account logs in; otherwise an existing user with the same email is linked when Google says the email is verified (if that user had not verified their email, their password is removed and their sessions end, since whoever set it never proved they own the address); otherwise a new user is created with a verified email and no password. Users without a password log in with Google, or set one through "Forgot password". A password login for them is the usual `401`.
+
+### 0.2 Admin (role `admin` only)
+
+Every route under `/api/admin` needs a login (`401`) and the `admin` role (`403` "You do not have permission to do this").
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/api/admin/stats` | - | `200 AdminStats` | - |
+| GET | `/api/admin/users?page=&limit=&q=` | - | `200 { items: AdminUser[], total, page, limit, pages }`, newest first; `limit` 1 to 100 (default 20); `q` matches part of the email or name, case-insensitive | `400` bad page or limit |
+| PATCH | `/api/admin/users/:id/role` | `{ "role": "user" \| "admin" }` | `200 AdminUser` | `400` validation, `404` "User not found", `409` "You cannot change your own role" |
+
+```json
+AdminStats = {
+  "users": { "total": 12, "verified": 9, "admins": 1, "google": 4, "newLast7Days": 3 },
+  "posts": { "total": 40, "withoutOwner": 6, "newLast7Days": 5, "topAuthors": [{ "name": "Ann", "count": 7 }] },
+  "chats": { "total": 18 },
+  "ai": {
+    "enabled": true, "configured": true, "provider": "gemini", "model": "gemini-flash-lite-latest",
+    "dailyLimit": 100, "userDailyLimit": 20, "usedToday": 14, "cooldownSeconds": 0,
+    "last7Days": [{ "day": "2026-12-10", "count": 3 }, "... 7 entries, oldest first, today last, zeros included"],
+    "topUsersToday": [{ "userId": "…", "name": "Ann", "count": 6 }]
+  },
+  "features": { "email": true, "google": false }
+}
+AdminUser = { "id", "email", "name", "role", "emailVerified", "hasPassword", "google", "createdAt" }
+```
+
+- `topAuthors` and `topUsersToday`: at most 5, largest first. `name` in `topUsersToday` is `null` for a deleted user. `withoutOwner`: posts from before logins (admin-only to edit). `cooldownSeconds`: seconds left of the pause after the provider answered `429` (0 = none). Days are UTC.
+- A role change applies to the user's next token refresh (within 15 minutes). Taking the admin role away also ends their sessions (refresh tokens deleted). Admins cannot change their own role, so the last admin cannot lock everyone out.
+
+Who may do what:
+
+| Action | Anonymous | `user` | `admin` |
+|---|---|---|---|
+| Read posts, tags, search (`GET /api/posts*`, `GET /api/ai/search`) | yes | yes | yes |
+| Create a post | `401` | yes, as its author | yes, as its author |
+| Edit or delete a post | `401` | only their own (`403` otherwise) | any |
+| AI routes (`ask`, `chat`, `summary`, `tags`) and saved chats (`/api/ai/threads*`) | `401` | yes, own chats only | yes, own chats only |
+| Admin page: stats, users, roles (`/api/admin/*`) | `401` | `403` | yes, but not their own role |
 
 ## 1. Existing post endpoints
 
@@ -15,7 +97,7 @@ Existing post endpoints are unchanged except `PUT /api/posts` (multipart support
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
 | GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
 
-`Post` = `{ _id, author, title, content, tags, picture?, __v }`. `picture` is a file name served at `/<picture>`.
+`Post` = `{ _id, author, authorId?, title, content, tags, picture?, __v }`. `author` is the owner's display name at creation, `authorId` the owner's user id (absent on posts from before logins: admin-only). `picture` is a file name served at `/<picture>`.
 
 Behavior added by the AI feature:
 - After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
@@ -23,7 +105,7 @@ Behavior added by the AI feature:
 
 Hardening:
 - `tags`: a JSON array of strings, or a comma-separated string (multipart). Each tag is trimmed, lower-cased, loses a leading `#`, and spaces become dashes; empties and duplicates are dropped. At most 5 tags of letters, digits and dashes, up to 30 characters each, otherwise `400`. Sent: replaces the tags (`[]` or `""` clears them). Not sent: unchanged.
-- Only `author`, `title`, `content` (strings) and `tags` are taken from the body. `_id`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored. `PUT` is a partial update of the fields sent.
+- Only `title`, `content` (non-empty strings, at most 200 and 100000 characters) and `tags` are taken from the body, validated with zod: an empty, missing (on create) or non-text value is `400 { message: 'Invalid request body', errors: [{ field, message }] }`. `author`, `authorId`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored; the author is the logged-in user. `PUT` is a partial update of the fields sent; an admin's edit keeps the author. The ownership check (`403`) runs before an uploaded file is stored.
 - `picture` must be PNG, JPEG, GIF, WebP or AVIF (by its content type), at most 5 MB, one file. Otherwise `415` or `413` with a message, and nothing is stored. The stored name is a UUID with an extension chosen by the server, never the client's file name.
 - Replacing a picture deletes the old file; deleting a post deletes its picture. A failed write deletes the file it uploaded.
 - Files under `/` are served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
@@ -36,11 +118,13 @@ Prefix: `/api/ai`. `POST /ask`, `POST /chat`, summary and tags return `503 { "me
 Rate limit: `ask`, `chat`, summary and tags allow `AI_RATE_LIMIT_PER_MINUTE` requests per minute per client IP (default 20, `0` = off). Over it: `429` "Too many AI requests. Wait a minute and try again." with `Retry-After`. In-memory, per process.
 
 Spending guards on the same four routes, checked in this order before any model call (search and saved chats are never guarded):
+0. Login: `401` "Authentication required" without a valid access token.
 1. `AI_ENABLED=false`: `503` "AI features are paused on this demo. Posts and search still work."
 2. No key: `503` as above.
 3. Provider cooldown: after the provider answered `429`, the routes answer `429` themselves for `AI_QUOTA_COOLDOWN_SECONDS` (default 300), with `Retry-After`, without calling the provider.
 4. Per-IP rate limit (above).
-5. Daily limit: at most `AI_DAILY_LIMIT` requests per UTC day for the whole app (default 200, `0` = off), counted atomically in MongoDB (`ai_usage`, one document per day). Over it: `429` "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work." with `Retry-After` until the next UTC midnight. A request refused by an earlier guard is not counted.
+5. Per-user daily limit: at most `AI_USER_DAILY_LIMIT` requests per UTC day for one user (default 30, `0` = off), counted in `ai_usage` under `<day>:user:<userId>`. Over it: `429` "You have used today's AI requests for your account. Try again tomorrow; posts and search still work." with `Retry-After`.
+6. Daily limit: at most `AI_DAILY_LIMIT` requests per UTC day for the whole app (default 200, `0` = off), counted atomically in MongoDB (`ai_usage`, one document per day). Over it: `429` "Today's AI request limit for this demo is used up. Try again tomorrow; posts and search still work." with `Retry-After` until the next UTC midnight. A request refused by an earlier guard is not counted.
 
 A client that disconnects (closed tab, Stop button) aborts the run: no further model calls, and the turn is not saved.
 
@@ -160,7 +244,7 @@ Errors: `400` missing or invalid `q` or `limit`; `500`. This endpoint works with
 
 ### 2.6 Saved chats: `GET /api/ai/threads`, `GET /api/ai/threads/:id`, `DELETE /api/ai/threads/:id`
 
-Every finished turn of `/chat` (and of `/ask` when a `threadId` is given) is saved as a transcript in `chat_threads`. These routes need no API key. `:id` and `threadId` are 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`).
+Every finished turn of `/chat` (and of `/ask` when a `threadId` is given) is saved as a transcript in `chat_threads`. These routes need a login but no API key. A user sees, continues and deletes only their own chats: the same `threadId` from another user is a separate chat, and another user's id is `404`. `:id` and `threadId` are 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`).
 
 `GET /api/ai/threads` → `200`, at most 50, newest first:
 ```json
@@ -251,11 +335,11 @@ Indexes
 
 ### 4.3 Checkpoints (LangGraph memory)
 
-`MongoDBSaver` writes its default collections (`checkpoints`, `checkpoint_writes`) in the same database. Documents are keyed by `thread_id`. Nothing to create manually.
+`MongoDBSaver` writes its default collections (`checkpoints`, `checkpoint_writes`) in the same database. Documents are keyed by `thread_id`, which the API sets to `<userId>:<threadId>`. Nothing to create manually.
 
 ### 4.4 `chat_threads` (saved chats for the UI)
 
-`{ _id: threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `updatedAt`. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
+`{ _id: "<userId>:<threadId>", userId, threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `{ userId, updatedAt }`. Chats saved before logins have no `userId` and are not listed. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
 
 ## 5. npm scripts
 

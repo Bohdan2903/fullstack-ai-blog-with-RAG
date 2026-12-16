@@ -5,6 +5,8 @@ import type { UIMessage } from 'ai';
 export interface Post {
   _id: string;
   author: string;
+  // Owner's user id. Legacy posts have none: only an admin may change them.
+  authorId?: string;
   title: string;
   content: string;
   tags: string[];
@@ -13,8 +15,8 @@ export interface Post {
 }
 
 // The fields the forms send (tags as a list; the API also accepts a comma-separated string).
+// The author is set by the server from the logged-in user, so it is not sent.
 export interface PostFields {
-  author: string;
   title: string;
   content: string;
   tags: string[];
@@ -88,4 +90,100 @@ export interface ThreadDetail {
 // Error body of every non-2xx response: { "message": "..." }.
 export interface ErrorBody {
   message: string;
+}
+
+// Auth (API_CONTRACT 0). Roles: a registered user is `user`; `admin` may change any post.
+export type Role = 'user' | 'admin';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  emailVerified: boolean;
+}
+
+// GET /api/auth/options: which optional auth features this server has configured.
+export interface AuthOptions {
+  google: boolean;
+  email: boolean;
+}
+
+// POST /api/auth/verify-email (200): the verified user. No login is needed for this call.
+export interface VerifyEmailResponse {
+  user: User;
+}
+
+// Plain { message } answers: resend-verification (202) and forgot-password (202).
+export interface MessageResponse {
+  message: string;
+}
+
+// POST /api/auth/register, /login and /refresh: the access token (kept in memory) and the user.
+export interface AuthResult {
+  accessToken: string;
+  user: User;
+}
+
+// One problem of a 400 body. `field` is the request field name (email, password, name).
+export interface ValidationIssue {
+  field: string;
+  message: string;
+}
+
+// 400 { message: "Invalid request body", errors: [{ field, message }] }
+export interface ValidationErrorBody extends ErrorBody {
+  errors: ValidationIssue[];
+}
+
+// Admin (API_CONTRACT 0.2). Every /api/admin route needs the admin role.
+// GET /api/admin/stats
+export interface AdminStats {
+  users: { total: number; verified: number; admins: number; google: number; newLast7Days: number };
+  posts: {
+    total: number;
+    // Posts from before logins: admin-only to edit.
+    withoutOwner: number;
+    newLast7Days: number;
+    topAuthors: { name: string; count: number }[];
+  };
+  chats: { total: number };
+  ai: {
+    enabled: boolean;
+    configured: boolean;
+    provider: string;
+    model: string;
+    // Daily limits; 0 means no limit.
+    dailyLimit: number;
+    userDailyLimit: number;
+    usedToday: number;
+    // Seconds left of the pause after the provider answered 429 (0 = none).
+    cooldownSeconds: number;
+    // Seven entries, oldest first, today last, zeros included. Days are UTC (YYYY-MM-DD).
+    last7Days: { day: string; count: number }[];
+    // At most 5, largest first. name is null for a deleted user.
+    topUsersToday: { userId: string; name: string | null; count: number }[];
+  };
+  features: { email: boolean; google: boolean };
+}
+
+// One row of GET /api/admin/users.
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  emailVerified: boolean;
+  hasPassword: boolean;
+  google: boolean;
+  createdAt: string;
+}
+
+// GET /api/admin/users?page=&limit=&q=, newest first.
+export interface AdminUsersPage {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
 }

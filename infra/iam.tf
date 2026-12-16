@@ -34,6 +34,20 @@ data "aws_iam_policy_document" "instance" {
     resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ssm_prefix}/*"]
   }
 
+  # Post pictures (FILE_STORAGE=s3). ListBucket makes a missing key answer 404 instead of 403, and
+  # lets `aws s3 sync` copy the old pictures from the uploads volume.
+  statement {
+    sid       = "ReadWritePictures"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.uploads.arn}/*"]
+  }
+
+  statement {
+    sid       = "ListPictures"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.uploads.arn]
+  }
+
   # Container logs (Docker awslogs driver).
   statement {
     sid       = "WriteContainerLogs"
@@ -58,6 +72,15 @@ resource "aws_iam_instance_profile" "app" {
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
+}
+
+# The keys the Deploy workflow copies from GitHub secrets into SSM (scripts/lib/prodEnv.ts).
+locals {
+  github_env_keys = [
+    "DB_URL", "GEMINI_API_KEY", "DATABASE_URL", "JWT_SECRET", "ANTHROPIC_API_KEY",
+    "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "MAIL_FROM",
+    "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+  ]
 }
 
 data "aws_iam_policy_document" "github_assume" {
@@ -122,6 +145,14 @@ data "aws_iam_policy_document" "github_deploy" {
     sid       = "ReadDeployCommandResult"
     actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
     resources = ["*"] # these actions have no resource-level permissions
+  }
+
+  # Production secrets from GitHub (scripts/env-sync.ts): only these parameters, so the workflow
+  # cannot touch the settings Terraform owns. SecureString uses the AWS-managed aws/ssm key.
+  statement {
+    sid       = "SyncAppSecrets"
+    actions   = ["ssm:GetParameters", "ssm:PutParameter"]
+    resources = [for k in local.github_env_keys : "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ssm_prefix}/env/${k}"]
   }
 
   # Where to deploy: instance id and public URL, written by Terraform.

@@ -1,6 +1,8 @@
 # The whole app in containers: `docker compose up --build`, then open http://localhost:8080
 #   web: React build served by Caddy, proxies /api and uploaded pictures to the API
 #   api: Express + RAG + agent; MongoDB is external (Atlas, from DB_URL in .env)
+#   postgres: users and refresh tokens (unless DATABASE_URL in .env points elsewhere)
+# .env must set JWT_SECRET: the image runs in production mode.
 name: posts-ai
 
 services:
@@ -12,8 +14,12 @@ services:
       PORT: "5050"
       # One proxy hop (Caddy) in front: req.ip is the client, so the AI rate limit is per client.
       TRUST_PROXY: "1"
+      DATABASE_URL: ${DATABASE_URL:-postgres://posts:posts@postgres:5432/posts}
     volumes:
       - uploads:/app/static
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     # Not published on the host: only "web" talks to it. Uncomment to call the API directly.
     # ports:
@@ -32,5 +38,21 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: posts
+      POSTGRES_PASSWORD: posts
+      POSTGRES_DB: posts
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U posts"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
 volumes:
   uploads:
+  pgdata:
