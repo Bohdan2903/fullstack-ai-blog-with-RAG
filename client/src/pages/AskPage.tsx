@@ -6,11 +6,14 @@ import { DefaultChatTransport } from 'ai';
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from 'ai';
 import { ErrorBox } from '../components/Status';
 import { ApiError, deleteThread, getThread, listThreads, toError } from '../api';
+import { authorizedFetch } from '../auth/session';
+import { useAuth } from '../auth/useAuth';
 import type { Source, ThreadSummary } from '../types';
 
-// Throws with the server's { message } on HTTP errors (e.g. 503 when no API key is set).
+// The chat transport's fetch: sends the Bearer token and refreshes once on 401 (authorizedFetch).
+// Throws with the server's { message } on other HTTP errors (e.g. 503 when no API key is set).
 async function checkedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const res = await fetch(input, init);
+  const res = await authorizedFetch(input, init);
   if (!res.ok) {
     const body: unknown = await res.clone().json().catch(() => null);
     const message = typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
@@ -25,9 +28,15 @@ interface ProgressStep {
   status: string; // "running" | "done" in practice
 }
 
+// Keyed on the user: another user's chats and thread list never show after a login change.
+export default function AskPage() {
+  const { user } = useAuth();
+  return <AskWorkspace key={user?.id ?? 'anonymous'} />;
+}
+
 // /ask is a new chat, /ask/:threadId a saved one. A new chat gets its id up front; after its first
 // answer is saved the URL switches to /ask/:id without remounting, so the chat survives a reload.
-export default function AskPage() {
+function AskWorkspace() {
   const { threadId: routeId } = useParams();
   const navigate = useNavigate();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());

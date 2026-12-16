@@ -1,28 +1,27 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import PostsList from './pages/PostsList';
 import PostForm from './pages/PostForm';
 import PostPage from './pages/PostPage';
 import AskPage from './pages/AskPage';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
+import Header from './components/Header';
+import RequireAuth from './auth/RequireAuth';
 
 export default function App() {
   return (
     <>
-      <header className="topbar">
-        <NavLink to="/" className="brand">Posts</NavLink>
-        <nav>
-          <NavLink to="/" end>Posts</NavLink>
-          <NavLink to="/posts/new">New post</NavLink>
-          <NavLink to="/ask">Ask the blog</NavLink>
-        </nav>
-      </header>
+      <Header />
       <main className="container">
         <Routes>
           <Route path="/" element={<PostsList />} />
-          <Route path="/posts/new" element={<PostForm />} />
-          <Route path="/posts/:id/edit" element={<PostForm />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/posts/new" element={<RequireAuth><PostForm /></RequireAuth>} />
+          <Route path="/posts/:id/edit" element={<RequireAuth><PostForm /></RequireAuth>} />
           <Route path="/posts/:id" element={<PostPage />} />
-          <Route path="/ask" element={<AskPage />} />
-          <Route path="/ask/:threadId" element={<AskPage />} />
+          <Route path="/ask" element={<RequireAuth><AskPage /></RequireAuth>} />
+          <Route path="/ask/:threadId" element={<RequireAuth><AskPage /></RequireAuth>} />
           <Route path="*" element={<p className="empty">Page not found.</p>} />
         </Routes>
       </main>

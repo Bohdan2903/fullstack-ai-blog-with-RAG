@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { deletePost, getPost, imageUrl, suggestTags, summarizePost, toError, updatePost } from '../api';
 import { ErrorBox, Loading } from '../components/Status';
 import TagList from '../components/TagList';
+import { useAuth } from '../auth/useAuth';
+import { canEditPost } from '../auth/permissions';
 import { MAX_TAGS, normalizeTag, tagProblem } from '../tags';
 import type { Post, SummaryResponse, TagsResponse } from '../types';
 
@@ -30,6 +32,7 @@ export default function PostPage() {
   // The route always has an :id; the fallback only keeps the type honest.
   const id = useParams().id ?? '';
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [post, setPost] = useState<Post | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -90,6 +93,8 @@ export default function PostPage() {
   }
   if (!post) return <Loading>Loading post…</Loading>;
 
+  const mayEdit = canEditPost(user, post);
+
   return (
     <article className="post-page">
       <p><Link to="/">← All posts</Link></p>
@@ -99,23 +104,32 @@ export default function PostPage() {
       {post.picture && <img className="hero" src={imageUrl(post.picture) ?? undefined} alt="" />}
       <div className="content">{post.content}</div>
 
-      <div className="row">
-        <Link className="button secondary" to={`/posts/${id}/edit`}>Edit</Link>
-        <button type="button" className="link-danger" disabled={deleting} onClick={handleDelete}>
-          {deleting ? 'Deleting…' : 'Delete'}
-        </button>
-      </div>
+      {mayEdit && (
+        <div className="row">
+          <Link className="button secondary" to={`/posts/${id}/edit`}>Edit</Link>
+          <button type="button" className="link-danger" disabled={deleting} onClick={handleDelete}>
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+        </div>
+      )}
 
       <section className="ai-panel">
         <h2>AI actions</h2>
-        <div className="row">
-          <button type="button" className="button secondary" disabled={summary.loading} onClick={runSummary}>
-            {summary.loading ? 'Summarizing…' : 'Summarize'}
-          </button>
-          <button type="button" className="button secondary" disabled={tags.loading} onClick={runTags}>
-            {tags.loading ? 'Suggesting…' : 'Suggest tags'}
-          </button>
-        </div>
+        {!user && (
+          <p className="meta">
+            <Link to="/login" state={{ from: `/posts/${id}` }}>Log in</Link> to summarize this post or suggest tags.
+          </p>
+        )}
+        {user && (
+          <div className="row">
+            <button type="button" className="button secondary" disabled={summary.loading} onClick={runSummary}>
+              {summary.loading ? 'Summarizing…' : 'Summarize'}
+            </button>
+            <button type="button" className="button secondary" disabled={tags.loading} onClick={runTags}>
+              {tags.loading ? 'Suggesting…' : 'Suggest tags'}
+            </button>
+          </div>
+        )}
 
         {summary.error && <ErrorBox error={summary.error} />}
         {summary.result && <p className="summary">{summary.result.summary}</p>}
@@ -127,16 +141,18 @@ export default function PostPage() {
             <ul className="tags">
               {tags.result.tags.map((t) => <li key={t} className="tag">#{t}</li>)}
             </ul>
-            <button
-              type="button"
-              className="button secondary small"
-              disabled={savingTags}
-              onClick={() => {
-                if (tags.result) void saveSuggestedTags(tags.result.tags);
-              }}
-            >
-              {savingTags ? 'Saving…' : 'Add to post'}
-            </button>
+            {mayEdit && (
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={savingTags}
+                onClick={() => {
+                  if (tags.result) void saveSuggestedTags(tags.result.tags);
+                }}
+              >
+                {savingTags ? 'Saving…' : 'Add to post'}
+              </button>
+            )}
             {saveTagsError && <ErrorBox error={saveTagsError} />}
           </div>
         )}
