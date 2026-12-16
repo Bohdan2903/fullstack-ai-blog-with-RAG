@@ -1,6 +1,6 @@
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
-import { getConfig } from '../config.js';
+import { getConfig } from '../config.ts';
 
 // One-shot actions with the Vercel AI SDK (native structured output, no forced tool choice).
 const SummarySchema = z.object({

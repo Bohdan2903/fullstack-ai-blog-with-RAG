@@ -7,7 +7,7 @@ import { MemorySaver } from '@langchain/langgraph';
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { getConfig, isAiConfigured } from '../src/modules/ai/config.js';
+import { getConfig, isAiConfigured } from '../src/modules/ai/config.ts';
 import { createChatModel } from '../src/modules/ai/agent/models.js';
 import { createLanguageModel } from '../src/modules/ai/agent/languageModel.js';
 import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';

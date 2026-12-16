@@ -4,12 +4,12 @@
 import mongoose from 'mongoose';
 import { createLanguageModel } from './agent/languageModel.js';
 import { createChatModel } from './agent/models.js';
-import { LocalEmbeddings } from './rag/embeddings.js';
-import { AtlasVectorStore } from './rag/vectorStore.js';
-import { createIndexer } from './rag/indexer.js';
-import { getConfig, CHUNK_COLLECTION } from './config.js';
-import { MongoPostsRepo } from './repos/postsRepo.js';
-import { MongoThreadsRepo } from './repos/threadsRepo.js';
+import { LocalEmbeddings } from './rag/embeddings.ts';
+import { AtlasVectorStore } from './rag/vectorStore.ts';
+import { createIndexer } from './rag/indexer.ts';
+import { getConfig, CHUNK_COLLECTION } from './config.ts';
+import { MongoPostsRepo } from './repos/postsRepo.ts';
+import { MongoThreadsRepo } from './repos/threadsRepo.ts';
 import { MongoUsageRepo } from './repos/usageRepo.ts';
 
 // Tests pass fakes: { chatModel(opts), languageModel, embeddings, vectorStore, checkpointer, posts, threads, usage, indexer }.

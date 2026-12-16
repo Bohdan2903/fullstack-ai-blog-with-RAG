@@ -3,8 +3,8 @@ import { createUIMessageStream } from 'ai';
 import { toUIMessageStream } from '@ai-sdk/langchain';
 import { turnInput, keepValidCitations } from './graph.js';
 import { limitNote } from './prompts.js';
-import { getConfig } from '../config.js';
-import { classifyAiError } from '../errors.js';
+import { getConfig } from '../config.ts';
+import { classifyAiError } from '../errors.ts';
 import { noteProviderStatus } from '../usageGuard.ts';
 
 const GENERIC_ERROR = 'The answer could not be generated.';

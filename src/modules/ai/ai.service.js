@@ -2,9 +2,9 @@ import { getAiDeps } from './container.js';
 import { buildGraph, turnInput } from './agent/graph.js';
 import { createChatUIStream } from './agent/stream.js';
 import { summarizePost, suggestTags } from './agent/actions.js';
-import { createRetriever } from './rag/retriever.js';
-import { getConfig } from './config.js';
-import { classifyAiError } from './errors.js';
+import { createRetriever } from './rag/retriever.ts';
+import { getConfig } from './config.ts';
+import { classifyAiError } from './errors.ts';
 import { noteProviderStatus } from './usageGuard.ts';
 
 // Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502.

@@ -1,7 +1,7 @@
 import { pipeUIMessageStreamToResponse } from 'ai';
 import AiService, { UpstreamError } from './ai.service.js';
 import { getAiDeps } from './container.js';
-import { getConfig } from './config.js';
+import { getConfig } from './config.ts';
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 // Thread ids come from the client (crypto.randomUUID); letters, digits, - and _ only.

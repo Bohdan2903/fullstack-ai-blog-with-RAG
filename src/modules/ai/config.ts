@@ -1,6 +1,6 @@
 // Reads AI settings from env at call time (not at import), so tests can change them.
 
-function int(name, fallback) {
+function int(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
   const n = Number.parseInt(raw, 10);
@@ -8,11 +8,12 @@ function int(name, fallback) {
 }
 
 // LLM provider: "anthropic" (Claude, default) or "gemini" (Google AI Studio, has a free tier).
-export const PROVIDERS = ['anthropic', 'gemini'];
+export const PROVIDERS = ['anthropic', 'gemini'] as const;
+export type Provider = (typeof PROVIDERS)[number];
 
-function provider() {
+function provider(): Provider {
   const raw = (process.env.LLM_PROVIDER || 'anthropic').trim().toLowerCase();
-  return PROVIDERS.includes(raw) ? raw : 'anthropic';
+  return (PROVIDERS as readonly string[]).includes(raw) ? (raw as Provider) : 'anthropic';
 }
 
 export function getConfig() {
@@ -52,8 +53,10 @@ export function getConfig() {
   };
 }
 
+export type AiConfig = ReturnType<typeof getConfig>;
+
 // True when the selected provider has its API key.
-export function isAiConfigured() {
+export function isAiConfigured(): boolean {
   return Boolean(getConfig().apiKey);
 }
 

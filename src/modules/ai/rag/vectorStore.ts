@@ -1,23 +1,24 @@
-// Vector store interface used by the indexer and the retriever:
-//   addChunks(records)             records: { postId, title, author, chunkIndex, text, embedding }
-//   deleteByPostId(postId)
-//   deleteAll()
-//   search(queryVector, { k, author }) -> [{ postId, title, author, chunkIndex, text, score }] best first
-// Two implementations: AtlasVectorStore (production, raw $vectorSearch on the collection) and
-// MemoryVectorStore (tests and the offline eval).
+import type { Collection, Document } from 'mongodb';
+import type { ChunkHit, ChunkRecord, VectorSearchOptions, VectorStore } from '../types.ts';
 
-export class AtlasVectorStore {
-  constructor({ collection, indexName }) {
+// Two implementations of VectorStore (types.ts): AtlasVectorStore (production, raw $vectorSearch
+// on the collection) and MemoryVectorStore (tests and the offline eval).
+
+export class AtlasVectorStore implements VectorStore {
+  collection: Collection<Document>;
+  indexName: string;
+
+  constructor({ collection, indexName }: { collection: Collection<Document>; indexName: string }) {
     this.collection = collection;
     this.indexName = indexName;
   }
 
-  async addChunks(records) {
+  async addChunks(records: ChunkRecord[]) {
     if (records.length === 0) return;
     await this.collection.insertMany(records);
   }
 
-  async deleteByPostId(postId) {
+  async deleteByPostId(postId: string) {
     await this.collection.deleteMany({ postId: String(postId) });
   }
 
@@ -25,8 +26,8 @@ export class AtlasVectorStore {
     await this.collection.deleteMany({});
   }
 
-  async search(queryVector, { k = 4, author } = {}) {
-    const vectorSearch = {
+  async search(queryVector: number[], { k = 4, author }: VectorSearchOptions = {}): Promise<ChunkHit[]> {
+    const vectorSearch: Document = {
       index: this.indexName,
       path: 'embedding',
       queryVector,
@@ -48,26 +49,24 @@ export class AtlasVectorStore {
         },
       },
     ];
-    return this.collection.aggregate(pipeline).toArray();
+    return this.collection.aggregate<ChunkHit>(pipeline).toArray();
   }
 }
 
-function dot(a, b) {
+function dot(a: number[], b: number[]): number {
   let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  for (let i = 0; i < a.length; i++) s += (a[i] ?? 0) * (b[i] ?? 0);
   return s;
 }
 
-export class MemoryVectorStore {
-  constructor() {
-    this.records = [];
-  }
+export class MemoryVectorStore implements VectorStore {
+  records: ChunkRecord[] = [];
 
-  async addChunks(records) {
+  async addChunks(records: ChunkRecord[]) {
     for (const r of records) this.records.push({ ...r, postId: String(r.postId) });
   }
 
-  async deleteByPostId(postId) {
+  async deleteByPostId(postId: string) {
     this.records = this.records.filter((r) => r.postId !== String(postId));
   }
 
@@ -75,11 +74,11 @@ export class MemoryVectorStore {
     this.records = [];
   }
 
-  get size() {
+  get size(): number {
     return this.records.length;
   }
 
-  async search(queryVector, { k = 4, author } = {}) {
+  async search(queryVector: number[], { k = 4, author }: VectorSearchOptions = {}): Promise<ChunkHit[]> {
     return this.records
       .filter((r) => !author || r.author === author)
       .map((r) => ({

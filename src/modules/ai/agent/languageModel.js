@@ -1,6 +1,6 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { getConfig } from '../config.js';
+import { getConfig } from '../config.ts';
 
 // Vercel AI SDK model for the one-shot actions (summary, tags), for the selected provider.
 // The key is passed explicitly, so only GEMINI_API_KEY / ANTHROPIC_API_KEY need to be set.

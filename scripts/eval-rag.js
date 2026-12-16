@@ -12,12 +12,12 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { MemorySaver } from '@langchain/langgraph';
 import { SystemMessage, HumanMessage } from '@langchain/core/messages';
-import { getConfig, CHUNK_COLLECTION } from '../src/modules/ai/config.js';
-import { LocalEmbeddings } from '../src/modules/ai/rag/embeddings.js';
-import { MemoryVectorStore, AtlasVectorStore } from '../src/modules/ai/rag/vectorStore.js';
-import { createIndexer } from '../src/modules/ai/rag/indexer.js';
-import { createRetriever } from '../src/modules/ai/rag/retriever.js';
-import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.js';
+import { getConfig, CHUNK_COLLECTION } from '../src/modules/ai/config.ts';
+import { LocalEmbeddings } from '../src/modules/ai/rag/embeddings.ts';
+import { MemoryVectorStore, AtlasVectorStore } from '../src/modules/ai/rag/vectorStore.ts';
+import { createIndexer } from '../src/modules/ai/rag/indexer.ts';
+import { createRetriever } from '../src/modules/ai/rag/retriever.ts';
+import { MemoryPostsRepo } from '../src/modules/ai/repos/postsRepo.ts';
 import { createChatModel } from '../src/modules/ai/agent/models.js';
 import { buildGraph, turnInput } from '../src/modules/ai/agent/graph.js';
 

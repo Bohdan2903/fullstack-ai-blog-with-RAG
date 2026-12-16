@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import mongoose from 'mongoose';
 import Post from '../src/modules/posts/post.model.ts';
-import { createIndexer } from '../src/modules/ai/rag/indexer.js';
-import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.js';
+import { createIndexer } from '../src/modules/ai/rag/indexer.ts';
+import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.ts';
 import { FakeEmbeddings, baseEnv, startApp, fakeMongoDoc, fakeQuery, postJson } from './fakes.js';
 
 // Posts CRUD over HTTP. Post model methods are stubbed, so no MongoDB is needed.

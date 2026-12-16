@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getConfig } from './config.js';
+import { getConfig } from './config.ts';
 import { getAiDeps } from './container.js';
-import { RATE_LIMIT } from './errors.js';
+import { RATE_LIMIT } from './errors.ts';
 
 // Spending guards for the routes that call a model (ask, chat, summary, tags). Search uses local
 // embeddings only and is never guarded. Order in ai.routes.js:

@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import Post from '../src/modules/posts/post.model.ts';
 import { normalizeTag, parseTags } from '../src/modules/posts/tags.ts';
-import { createIndexer } from '../src/modules/ai/rag/indexer.js';
-import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.js';
+import { createIndexer } from '../src/modules/ai/rag/indexer.ts';
+import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.ts';
 import { FakeEmbeddings, baseEnv, startApp, fakeMongoDoc, fakeQuery, postJson } from './fakes.js';
 
 describe('normalizeTag / parseTags', () => {

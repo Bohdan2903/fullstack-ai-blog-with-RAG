@@ -1,20 +1,21 @@
-import { getConfig } from './config.js';
+import type { RequestHandler } from 'express';
+import { getConfig } from './config.ts';
 
 // Fixed one-minute window per client IP, in memory (one process). Guards the routes that call a
 // paid model; the limit is read from AI_RATE_LIMIT_PER_MINUTE on every request, 0 turns it off.
 // Behind a reverse proxy, set Express's "trust proxy" so req.ip is the client, not the proxy.
 const WINDOW_MS = 60_000;
-const windows = new Map();
+const windows = new Map<string, { count: number; resetAt: number }>();
 
-export function resetRateLimits() {
+export function resetRateLimits(): void {
   windows.clear();
 }
 
-function sweep(now) {
+function sweep(now: number) {
   for (const [key, w] of windows) if (w.resetAt <= now) windows.delete(key);
 }
 
-export function aiRateLimit(req, res, next) {
+export const aiRateLimit: RequestHandler = (req, res, next) => {
   const limit = getConfig().rateLimitPerMinute;
   if (limit === 0) return next();
   const now = Date.now();
@@ -28,7 +29,8 @@ export function aiRateLimit(req, res, next) {
   w.count += 1;
   if (w.count > limit) {
     res.set('Retry-After', String(Math.ceil((w.resetAt - now) / 1000)));
-    return res.status(429).json({ message: 'Too many AI requests. Wait a minute and try again.' });
+    res.status(429).json({ message: 'Too many AI requests. Wait a minute and try again.' });
+    return;
   }
-  return next();
-}
+  next();
+};

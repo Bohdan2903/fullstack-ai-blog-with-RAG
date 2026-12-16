@@ -1,6 +1,6 @@
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
-import { getConfig } from '../config.js';
+import { getConfig } from '../config.ts';
 
 export const MAX_TOOL_CHARS_PER_POST = 2000;
 
