@@ -1,7 +1,6 @@
 import type { RequestHandler } from 'express';
 import HttpError from '../../shared/http/HttpError.ts';
 import { verifyAccessToken, type AuthUser } from './tokens.ts';
-import type { Role } from './db/schema.ts';
 
 const bearer = (header: string | undefined) => {
   const match = /^Bearer (\S+)$/i.exec(header ?? '');
@@ -22,17 +21,6 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   req.user = user;
   next();
 };
-
-// After requireAuth: 403 unless the user has one of the roles.
-export function requireRole(...roles: Role[]): RequestHandler {
-  return (req, _res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
-      next(new HttpError(403, 'You do not have permission to do this'));
-      return;
-    }
-    next();
-  };
-}
 
 // The user set by requireAuth. For handlers mounted behind it.
 export function currentUser(req: { user?: AuthUser }): AuthUser {

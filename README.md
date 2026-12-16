@@ -144,7 +144,7 @@ src/
     storage/                # FileStorage interface + LocalDiskStorage (an S3 storage plugs in here)
     mail/                   # Mailer interface: SMTP (nodemailer), console, memory
   modules/
-    auth/                   # auth.routes, controller, service, middleware (requireAuth, requireRole),
+    auth/                   # auth.routes, controller, service, middleware (requireAuth),
                             # tokens (JWT), passwords (bcrypt), schemas (zod)
                             # accountMail.service (verify, reset), google + googleAuth.service
       db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations
