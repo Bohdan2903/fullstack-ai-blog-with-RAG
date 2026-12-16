@@ -480,13 +480,13 @@ describe('error responses', () => {
 });
 
 describe('deployment hooks', () => {
-  async function getHealth(options?: Parameters<typeof createApp>[0]) {
+  async function getHealth(options?: Parameters<typeof createApp>[0], path = '/api/health') {
     const server = createApp(options).listen(0);
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('server has no port');
     try {
-      const res = await fetch(`http://127.0.0.1:${address.port}/api/health`);
+      const res = await fetch(`http://127.0.0.1:${address.port}${path}`);
       return { status: res.status, body: await readJson<Record<string, string>>(res) };
     } finally {
       server.closeAllConnections();
@@ -494,13 +494,40 @@ describe('deployment hooks', () => {
     }
   }
 
-  test('GET /api/health is 503 while the database is down and 200 once it is up', async () => {
-    const down = await getHealth();
-    assert.equal(down.status, 503);
-    assert.deepEqual(down.body, { status: 'unavailable', db: 'down' });
-    const up = await getHealth({ isDbReady: () => true });
-    assert.equal(up.status, 200);
-    assert.deepEqual(up.body, { status: 'ok', db: 'up' });
+  test('GET /api/health checks MongoDB and PostgreSQL; /api/health/live only the MongoDB connection', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    let pings = 0;
+    const pgUp = async () => {
+      pings++;
+    };
+    const pgDown = async () => {
+      throw new Error('connection refused');
+    };
+    assert.deepEqual(await getHealth({ isMongoReady: () => false, pingPostgres: pgUp }), {
+      status: 503,
+      body: { status: 'unavailable', mongo: 'down', postgres: 'up' },
+    });
+    assert.deepEqual(await getHealth({ isMongoReady: () => true, pingPostgres: pgDown }), {
+      status: 503,
+      body: { status: 'unavailable', mongo: 'up', postgres: 'down' },
+    });
+    assert.deepEqual(await getHealth({ isMongoReady: () => true, pingPostgres: pgUp }), {
+      status: 200,
+      body: { status: 'ok', mongo: 'up', postgres: 'up' },
+    });
+    assert.equal(pings, 2);
+
+    // The Docker healthcheck: no PostgreSQL query, so an idle Neon compute can suspend.
+    const live = await getHealth({ isMongoReady: () => true, pingPostgres: pgUp }, '/api/health/live');
+    assert.deepEqual(live, { status: 200, body: { status: 'ok', mongo: 'up' } });
+    assert.equal(pings, 2, 'live did not ping PostgreSQL');
+    assert.equal((await getHealth({ isMongoReady: () => false }, '/api/health/live')).status, 503);
+  });
+
+  test('GET /api/health answers 503 when PostgreSQL does not answer in time', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const hanging = { isMongoReady: () => true, pingPostgres: () => new Promise<void>(() => {}), postgresTimeoutMs: 50 };
+    assert.deepEqual(await getHealth(hanging), { status: 503, body: { status: 'unavailable', mongo: 'up', postgres: 'down' } });
   });
 
   test('TRUST_PROXY: unset or empty keeps Express defaults; a hop count, boolean or address list is parsed', () => {

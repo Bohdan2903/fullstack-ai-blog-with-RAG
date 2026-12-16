@@ -133,6 +133,12 @@ describe('stats', () => {
   });
 });
 
+test('GET /api/health runs a real query on PostgreSQL (here PGlite); MongoDB is not connected in tests', async () => {
+  const res = await fetch(`${app.url}/api/health`);
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { status: 'unavailable', mongo: 'down', postgres: 'up' });
+});
+
 describe('users and roles', () => {
   test('the list: newest first, paged, searchable, never the password hash', async () => {
     const admin = await user('Root', { admin: true });

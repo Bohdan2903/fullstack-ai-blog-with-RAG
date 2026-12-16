@@ -205,7 +205,7 @@ docker compose up --build     # http://localhost:8080
 | Container | Image | What it does |
 |---|---|---|
 | `web` | `client/Dockerfile` | Builds the React app and serves it with Caddy. `/api/*` and uploaded pictures are proxied to `api`, the same routes the Vite dev server proxies. Set `SITE_ADDRESS` to a domain name and Caddy gets a Let's Encrypt certificate itself |
-| `api` | `Dockerfile` | Express API on Node 22 (Debian slim: `onnxruntime-node` needs glibc). Runs as the non-root `node` user, the embedding model is downloaded at build time, `HEALTHCHECK` calls `/api/health`. Uploads go to the `uploads` volume |
+| `api` | `Dockerfile` | Express API on Node 22 (Debian slim: `onnxruntime-node` needs glibc). Runs as the non-root `node` user, the embedding model is downloaded at build time, `HEALTHCHECK` calls `/api/health/live`. Uploads go to the `uploads` volume |
 
 - `DB_URL` pointing at `localhost` does not work inside a container: use Atlas (add your IP to its Network Access list) or `host.docker.internal`.
 - The one-off scripts run in the same image: `docker compose run --rm api npm run ai:reindex`.
@@ -373,7 +373,9 @@ Reading posts and semantic search are public. Writing posts and every route that
 | GET | `/admin/users?page=&limit=&q=` | Users, newest first, search by email or name |
 | PATCH | `/admin/users/:id/role` | `{ role: "user" \| "admin" }`; not your own role; taking admin away ends their sessions |
 
-`GET /health` returns `200 {"status":"ok","db":"up"}` while MongoDB is connected and `503` otherwise. Docker and deploy checks use it.
+`GET /health` returns `200 {"status":"ok","mongo":"up","postgres":"up"}` when MongoDB is connected and PostgreSQL answers `select 1` within 3 s, `503` otherwise. The deploy workflow and CI use it.
+
+`GET /health/live` returns the MongoDB part only (`{"status":"ok","mongo":"up"}`), with no database query. The Docker healthcheck calls it every 30 s; if it queried PostgreSQL, the Neon compute would never suspend and would use up the free tier's compute hours.
 
 ### Posts
 

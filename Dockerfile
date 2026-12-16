@@ -38,8 +38,9 @@ USER node
 EXPOSE 5050
 
 # The slim image has no curl: the check uses Node's fetch. start-period covers the MongoDB connect.
+# /api/health/live does not query PostgreSQL, so Neon can still suspend when the site is idle.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 5050) + '/api/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 
 # Node 22.18+ runs TypeScript directly (type stripping): no build step, no dist/.
 # Exec form: node is PID 1 and receives SIGTERM, so src/index.ts shuts down gracefully.
