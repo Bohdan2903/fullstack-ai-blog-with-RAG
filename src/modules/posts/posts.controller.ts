@@ -11,8 +11,15 @@ class PostController {
     res.status(201).json(post);
   }
 
+  // ?tag=rag filters by one tag.
   async getAll(req: Request, res: Response) {
-    res.json(await PostService.getAll());
+    const { tag } = req.query;
+    if (tag !== undefined && typeof tag !== 'string') throw new HttpError(400, 'tag must be a single value');
+    res.json(await PostService.getAll(tag || undefined));
+  }
+
+  async tags(req: Request, res: Response) {
+    res.json(await PostService.tags());
   }
 
   async getOne(req: Request<IdParams>, res: Response) {

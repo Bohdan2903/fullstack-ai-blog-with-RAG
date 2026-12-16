@@ -251,6 +251,27 @@ export async function startApp(deps = {}) {
   };
 }
 
+// Stand-in for a Mongoose query: chainable (sort, skip, limit, lean) and awaitable. `calls`
+// records the chain, e.g. [['sort', { _id: -1 }], ['limit', 10]]. A function result runs on await,
+// so it can throw like a failing database.
+export function fakeQuery(result) {
+  const query = {
+    calls: [],
+    then(resolve, reject) {
+      return Promise.resolve()
+        .then(() => (typeof result === 'function' ? result() : result))
+        .then(resolve, reject);
+    },
+  };
+  for (const name of ['sort', 'skip', 'limit', 'lean']) {
+    query[name] = (...args) => {
+      query.calls.push([name, ...args]);
+      return query;
+    };
+  }
+  return query;
+}
+
 export function fakeMongoDoc(fields) {
   const doc = { ...fields };
   doc.toObject = () => ({ ...fields });

@@ -76,7 +76,15 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 .ai-panel { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; display: grid; gap: 0.75rem; }
 .summary { margin: 0; background: #f1f5f9; padding: 0.75rem; border-radius: 6px; }
 .tags { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.3rem 0 0; }
-.tags li { background: #e8eefc; color: var(--accent); padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.9rem; }
+.tag {
+  display: inline-block; background: #e8eefc; color: var(--accent); padding: 0.15rem 0.6rem;
+  border-radius: 999px; font-size: 0.85rem; text-decoration: none; border: 1px solid transparent;
+}
+a.tag:hover { border-color: #bfd0f7; }
+.tag.active { background: var(--accent); color: #fff; }
+.tag .count { opacity: 0.7; font-size: 0.8em; }
+.tag-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+.button.small { padding: 0.3rem 0.7rem; font-size: 0.9rem; margin-top: 0.5rem; }
 
 .ask .chat {
   display: grid; gap: 0.75rem; min-height: 300px; max-height: 60vh; overflow-y: auto;

@@ -8,20 +8,22 @@ Existing post endpoints are unchanged except `PUT /api/posts` (multipart support
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
 | POST | `/api/posts` | JSON, or `multipart/form-data` with optional `picture` file | `201` post | `400`, `413`/`415` picture, `500` |
-| GET | `/api/posts` | - | `200` `Post[]` | `500` |
+| GET | `/api/posts?tag=` | - | `200` `Post[]`, newest first; with `tag`, only posts that have it (normalized like below) | `400` repeated `tag`, `500` |
+| GET | `/api/posts/tags` | - | `200` `[{ "tag", "count" }]`, the 30 most used tags | `500` |
 | GET | `/api/posts/:id` | - | `200` `Post` | `400` bad id, `404`, `500` |
 | PUT | `/api/posts` | JSON, or `multipart/form-data` with optional `picture`; must include `_id` | `200` updated `Post` | `400` no `_id` or invalid, `404`, `413`/`415` picture, `500` |
 | DELETE | `/api/posts/:id` | - | `200` deleted `Post` | `400`, `404`, `500` |
 | GET | `/api/health` | - | `200` `{ "status": "ok", "db": "up" }` while MongoDB is connected | `503` `{ "status": "unavailable", "db": "down" }` |
 
-`Post` = `{ _id, author, title, content, picture?, __v }`. `picture` is a file name served at `/<picture>`.
+`Post` = `{ _id, author, title, content, tags, picture?, __v }`. `picture` is a file name served at `/<picture>`.
 
 Behavior added by the AI feature:
 - After a successful create, update or delete, the post is indexed or re-indexed or its chunks are removed. Indexing errors are logged and do not change the response (see REQUIREMENTS FR-6).
 - `PUT /api/posts` with `multipart/form-data`: the fields are the post fields and `_id`; `picture` is optional. Without a file, `picture` is unchanged.
 
 Hardening:
-- Only `author`, `title` and `content` (strings) are taken from the body. `_id`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored. `PUT` is a partial update of the fields sent.
+- `tags`: a JSON array of strings, or a comma-separated string (multipart). Each tag is trimmed, lower-cased, loses a leading `#`, and spaces become dashes; empties and duplicates are dropped. At most 5 tags of letters, digits and dashes, up to 30 characters each, otherwise `400`. Sent: replaces the tags (`[]` or `""` clears them). Not sent: unchanged.
+- Only `author`, `title`, `content` (strings) and `tags` are taken from the body. `_id`, `picture`, `__v`, unknown fields and update operators (`$set`, `$rename`, …) are ignored. `PUT` is a partial update of the fields sent.
 - `picture` must be PNG, JPEG, GIF, WebP or AVIF (by its content type), at most 5 MB, one file. Otherwise `415` or `413` with a message, and nothing is stored. The stored name is a UUID with an extension chosen by the server, never the client's file name.
 - Replacing a picture deletes the old file; deleting a post deletes its picture. A failed write deletes the file it uploaded.
 - Files under `/` are served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.

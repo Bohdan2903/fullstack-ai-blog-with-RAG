@@ -1,24 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { deletePost, imageUrl, listPosts } from '../api.js';
+import { Link, useSearchParams } from 'react-router-dom';
+import { deletePost, imageUrl, listPosts, listTags } from '../api.js';
 import { ErrorBox, Loading } from '../components/Status.jsx';
 import ExpandableText from '../components/ExpandableText.jsx';
+import TagList from '../components/TagList.jsx';
 
 export default function PostsList() {
   const [posts, setPosts] = useState(null);
   const [error, setError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [allTags, setAllTags] = useState([]);
+  const [searchParams] = useSearchParams();
+  const tag = searchParams.get('tag') || '';
 
   const load = useCallback(() => {
     setError(null);
-    return listPosts()
+    setPosts(null);
+    return listPosts({ tag })
       .then(setPosts)
       .catch((err) => setError(err));
-  }, []);
+  }, [tag]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // The tag filter bar. A failure here only hides the bar.
+  useEffect(() => {
+    listTags().then(setAllTags).catch(() => setAllTags([]));
+  }, []);
 
   async function handleDelete(post) {
     if (!window.confirm(`Delete "${post.title}"?`)) return;
@@ -41,11 +51,33 @@ export default function PostsList() {
         <Link className="button" to="/posts/new">New post</Link>
       </div>
 
+      {allTags.length > 0 && (
+        <nav className="tag-filter" aria-label="Filter by tag">
+          <Link to="/" className={tag ? 'tag' : 'tag active'} aria-current={tag ? undefined : 'true'}>All</Link>
+          {allTags.map(({ tag: t, count }) => (
+            <Link
+              key={t}
+              to={`/?tag=${encodeURIComponent(t)}`}
+              className={t === tag ? 'tag active' : 'tag'}
+              aria-current={t === tag ? 'true' : undefined}
+            >
+              #{t} <span className="count">{count}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
+      {tag && (
+        <p className="meta">
+          Posts tagged <strong>#{tag}</strong> · <Link to="/">show all</Link>
+        </p>
+      )}
+
       <ErrorBox error={error} />
       {posts === null && !error && <Loading />}
-      {posts?.length === 0 && (
+      {posts?.length === 0 && !tag && (
         <p className="empty">No posts yet. <Link to="/posts/new">Write the first one.</Link></p>
       )}
+      {posts?.length === 0 && tag && <p className="empty">No posts with this tag.</p>}
 
       {posts?.length > 0 && (
         <ul className="post-list">
@@ -55,6 +87,7 @@ export default function PostsList() {
               <div className="post-card-body">
                 <Link to={`/posts/${post._id}`} className="post-title">{post.title}</Link>
                 <p className="meta">by {post.author}</p>
+                <TagList tags={post.tags} active={tag} />
                 <ExpandableText text={post.content} className="excerpt" />
                 <div className="row">
                   <Link to={`/posts/${post._id}/edit`}>Edit</Link>

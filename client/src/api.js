@@ -41,11 +41,14 @@ async function request(path, { method = 'GET', json, form } = {}) {
   return data;
 }
 
-// Post fields are sent as multipart when a picture is attached, JSON otherwise.
+// Post fields are sent as multipart when a picture is attached, JSON otherwise. In multipart a
+// list (tags) goes as a comma-separated string, which the API accepts too.
 function postBody(fields, picture, extra = {}) {
   if (picture) {
     const form = new FormData();
-    Object.entries({ ...extra, ...fields }).forEach(([k, v]) => form.append(k, v ?? ''));
+    Object.entries({ ...extra, ...fields }).forEach(([k, v]) =>
+      form.append(k, Array.isArray(v) ? v.join(',') : (v ?? '')),
+    );
     form.append('picture', picture);
     return { form };
   }
@@ -54,7 +57,13 @@ function postBody(fields, picture, extra = {}) {
 
 export const imageUrl = (picture) => (picture ? `/${picture}` : null);
 
-export const listPosts = () => request('/posts');
+export const listPosts = ({ tag } = {}) => {
+  const params = new URLSearchParams();
+  if (tag) params.set('tag', tag);
+  const qs = params.toString();
+  return request(`/posts${qs ? `?${qs}` : ''}`);
+};
+export const listTags = () => request('/posts/tags');
 export const getPost = (id) => request(`/posts/${id}`);
 export const deletePost = (id) => request(`/posts/${id}`, { method: 'DELETE' });
 
