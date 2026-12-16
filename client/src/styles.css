@@ -58,6 +58,9 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 .post-card-body { flex: 1; min-width: 0; }
 .post-title { font-weight: 600; font-size: 1.05rem; text-decoration: none; color: var(--text); }
 .excerpt { margin: 0.4rem 0; color: #3b4450; }
+.expandable-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.link-button { background: none; border: 0; padding: 0; margin-top: 0.25rem; color: var(--accent); cursor: pointer; font: inherit; font-size: 0.9rem; }
+.link-button:hover { text-decoration: underline; }
 .thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; }
 
 .form { display: grid; gap: 0.9rem; background: var(--card); padding: 1.25rem; border-radius: 8px; border: 1px solid var(--border); }

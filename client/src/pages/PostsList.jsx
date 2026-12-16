@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deletePost, imageUrl, listPosts } from '../api.js';
 import { ErrorBox, Loading } from '../components/Status.jsx';
+import ExpandableText from '../components/ExpandableText.jsx';
 
 export default function PostsList() {
   const [posts, setPosts] = useState(null);
@@ -54,7 +55,7 @@ export default function PostsList() {
               <div className="post-card-body">
                 <Link to={`/posts/${post._id}`} className="post-title">{post.title}</Link>
                 <p className="meta">by {post.author}</p>
-                <p className="excerpt">{post.content.slice(0, 160)}{post.content.length > 160 ? '…' : ''}</p>
+                <ExpandableText text={post.content} className="excerpt" />
                 <div className="row">
                   <Link to={`/posts/${post._id}/edit`}>Edit</Link>
                   <button
