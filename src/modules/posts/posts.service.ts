@@ -1,6 +1,7 @@
 import type { UploadedFile } from 'express-fileupload';
 import Post, { type PostFields } from './post.model.ts';
 import FileService from './files.service.ts';
+import { normalizeTag, parseTags } from './tags.ts';
 import { getAiDeps } from '../ai/container.js';
 
 type Indexer = ReturnType<typeof getAiDeps>['indexer'];
@@ -9,7 +10,7 @@ type Picture = UploadedFile | UploadedFile[] | undefined;
 // The only fields a client may write. Everything else in the body (`_id`, `picture`, `__v`, and
 // update operators such as `$rename` or `$inc`) is dropped before it reaches MongoDB.
 const WRITABLE_FIELDS = ['author', 'title', 'content'] as const;
-type WritableFields = Partial<Pick<PostFields, (typeof WRITABLE_FIELDS)[number] | 'picture'>>;
+type WritableFields = Partial<Pick<PostFields, (typeof WRITABLE_FIELDS)[number] | 'picture' | 'tags'>>;
 
 function pickFields(body: unknown): WritableFields {
   const fields: WritableFields = {};
@@ -18,7 +19,23 @@ function pickFields(body: unknown): WritableFields {
     const value = source[key];
     if (typeof value === 'string') fields[key] = value;
   }
+  // Sent: replace the tags (an empty value clears them). Not sent: keep them.
+  if (source.tags !== undefined) fields.tags = parseTags(source.tags);
   return fields;
+}
+
+export const DEFAULT_PAGE_SIZE = 10;
+export const MAX_PAGE_SIZE = 50;
+
+export interface ListQuery {
+  page: number;
+  limit: number;
+  tag?: string;
+}
+
+export interface TagCount {
+  tag: string;
+  count: number;
 }
 
 // Index updates run after the write. A failure is logged and never changes the response (FR-6).
@@ -46,8 +63,26 @@ class PostService {
     return created;
   }
 
-  async getAll() {
-    return Post.find();
+  // One page of posts, newest first, optionally only those with `tag`. A page past the end is
+  // empty (the client shows a link back), not an error.
+  async list({ page, limit, tag }: ListQuery) {
+    const filter = tag ? { tags: normalizeTag(tag) } : {};
+    const [items, total] = await Promise.all([
+      Post.find(filter).sort({ _id: -1 }).skip((page - 1) * limit).limit(limit),
+      Post.countDocuments(filter),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  // The most used tags with their post counts, for the tag filter in the client.
+  async tags(limit = 30): Promise<TagCount[]> {
+    return Post.aggregate<TagCount>([
+      { $unwind: '$tags' },
+      { $group: { _id: '$tags', count: { $sum: 1 } } },
+      { $sort: { count: -1, _id: 1 } },
+      { $limit: limit },
+      { $project: { _id: 0, tag: '$_id', count: 1 } },
+    ]);
   }
 
   async getOne(id: string) {

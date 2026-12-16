@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import Post from '../src/modules/posts/post.model.ts';
 import { createIndexer } from '../src/modules/ai/rag/indexer.js';
 import { MemoryVectorStore } from '../src/modules/ai/rag/vectorStore.js';
-import { FakeEmbeddings, baseEnv, startApp, fakeMongoDoc, postJson } from './fakes.js';
+import { FakeEmbeddings, baseEnv, startApp, fakeMongoDoc, fakeQuery, postJson } from './fakes.js';
 
 // Posts CRUD over HTTP. Post model methods are stubbed, so no MongoDB is needed.
 // Indexing runs against an in-memory vector store and the fake embeddings.
@@ -253,10 +253,13 @@ describe('AC-22 PUT /api/posts with multipart picture', () => {
 
 describe('AC-25 existing CRUD status codes and bodies', () => {
   test('GET /api/posts returns the list as JSON', async (t) => {
-    t.mock.method(Post, 'find', async () => [fakeMongoDoc({ _id: 'a', title: 'T', author: 'A', content: 'C' })]);
+    t.mock.method(Post, 'find', () => fakeQuery([fakeMongoDoc({ _id: 'a', title: 'T', author: 'A', content: 'C' })]));
+    t.mock.method(Post, 'countDocuments', async () => 1);
     const res = await fetch(`${app.url}/api/posts`);
     assert.equal(res.status, 200);
-    assert.equal((await res.json()).length, 1);
+    const body = await res.json();
+    assert.equal(body.items.length, 1);
+    assert.equal(body.total, 1);
   });
 
   test('GET /api/posts/:id returns 404 when the post does not exist', async (t) => {
@@ -430,9 +433,11 @@ describe('picture uploads', () => {
 describe('error responses', () => {
   test('an unexpected error returns 500 with a generic message, and the detail is only logged', async (t) => {
     const errors = t.mock.method(console, 'error', () => {});
-    t.mock.method(Post, 'find', async () => {
-      throw new Error('connection to db-internal-7:27017 refused');
-    });
+    t.mock.method(Post, 'find', () =>
+      fakeQuery(() => {
+        throw new Error('connection to db-internal-7:27017 refused');
+      }),
+    );
     const res = await fetch(`${app.url}/api/posts`);
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { message: 'Internal server error' });

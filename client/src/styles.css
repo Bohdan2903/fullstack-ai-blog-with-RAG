@@ -6,6 +6,7 @@
   --accent: #2563eb;
   --danger: #c2410c;
   --border: #e2e5ea;
+  --topbar-h: 3.25rem;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -16,9 +17,14 @@ a { color: var(--accent); }
 h1 { font-size: 1.6rem; margin: 0 0 0.75rem; }
 h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 
+/* The header stays at the top while the page scrolls (sticky: it keeps its place in the layout,
+   so the content below needs no offset). */
 .topbar {
+  position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0.75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--border);
+  min-height: var(--topbar-h); padding: 0 1.5rem;
+  background: rgba(255, 255, 255, 0.92); backdrop-filter: saturate(180%) blur(8px);
+  border-bottom: 1px solid var(--border); box-shadow: 0 1px 6px rgba(15, 23, 42, 0.06);
 }
 .topbar nav { display: flex; gap: 1rem; }
 .topbar a { text-decoration: none; color: var(--muted); }
@@ -52,6 +58,9 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 .post-card-body { flex: 1; min-width: 0; }
 .post-title { font-weight: 600; font-size: 1.05rem; text-decoration: none; color: var(--text); }
 .excerpt { margin: 0.4rem 0; color: #3b4450; }
+.expandable-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.link-button { background: none; border: 0; padding: 0; margin-top: 0.25rem; color: var(--accent); cursor: pointer; font: inherit; font-size: 0.9rem; }
+.link-button:hover { text-decoration: underline; }
 .thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; }
 
 .form { display: grid; gap: 0.9rem; background: var(--card); padding: 1.25rem; border-radius: 8px; border: 1px solid var(--border); }
@@ -67,7 +76,24 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 .ai-panel { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; display: grid; gap: 0.75rem; }
 .summary { margin: 0; background: #f1f5f9; padding: 0.75rem; border-radius: 6px; }
 .tags { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.3rem 0 0; }
-.tags li { background: #e8eefc; color: var(--accent); padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.9rem; }
+.tag {
+  display: inline-block; background: #e8eefc; color: var(--accent); padding: 0.15rem 0.6rem;
+  border-radius: 999px; font-size: 0.85rem; text-decoration: none; border: 1px solid transparent;
+}
+a.tag:hover { border-color: #bfd0f7; }
+.tag.active { background: var(--accent); color: #fff; }
+.tag .count { opacity: 0.7; font-size: 0.8em; }
+.tag-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+.pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.3rem; margin: 1.5rem 0 0.5rem; }
+.pagination a, .pagination span {
+  min-width: 2.2rem; padding: 0.35rem 0.6rem; border-radius: 6px; text-align: center; text-decoration: none;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+}
+.pagination a:hover { border-color: var(--accent); color: var(--accent); }
+.pagination .current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.pagination .disabled { color: var(--muted); opacity: 0.5; }
+.pagination .gap { border: 0; background: none; min-width: auto; color: var(--muted); }
+.button.small { padding: 0.3rem 0.7rem; font-size: 0.9rem; margin-top: 0.5rem; }
 
 .ask .chat {
   display: grid; gap: 0.75rem; min-height: 300px; max-height: 60vh; overflow-y: auto;
@@ -96,7 +122,7 @@ h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 
 /* Ask page with saved chats */
 .with-sidebar { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-.threads { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.threads { position: sticky; top: calc(var(--topbar-h) + 1rem); display: flex; flex-direction: column; gap: 0.6rem; }
 .threads > .button { width: 100%; }
 .thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; max-height: 70vh; overflow-y: auto; }
 .thread-list li { display: flex; align-items: center; gap: 0.25rem; border-radius: 6px; }

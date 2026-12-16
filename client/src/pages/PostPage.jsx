@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { deletePost, getPost, imageUrl, suggestTags, summarizePost } from '../api.js';
+import { deletePost, getPost, imageUrl, suggestTags, summarizePost, updatePost } from '../api.js';
 import { ErrorBox, Loading } from '../components/Status.jsx';
+import TagList from '../components/TagList.jsx';
+import { MAX_TAGS, normalizeTag, tagProblem } from '../tags.js';
 
 // One AI action (summary or tags) with its own loading / result / error state.
 function useAiAction(action, id) {
@@ -25,6 +27,8 @@ export default function PostPage() {
   const [deleting, setDeleting] = useState(false);
   const [summary, runSummary] = useAiAction(summarizePost, id);
   const [tags, runTags] = useAiAction(suggestTags, id);
+  const [savingTags, setSavingTags] = useState(false);
+  const [saveTagsError, setSaveTagsError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,6 +41,23 @@ export default function PostPage() {
       cancelled = true;
     };
   }, [id]);
+
+  // Adds the suggested tags to the post's own (no model call: the suggestion is already here).
+  // Suggestions the API would reject ("Node.js", "c++") are skipped, so one bad tag does not
+  // fail the save.
+  async function saveSuggestedTags() {
+    const suggested = tags.result.tags.map(normalizeTag).filter((t) => t && !tagProblem([t]));
+    const merged = [...new Set([...(post.tags ?? []), ...suggested])].slice(0, MAX_TAGS);
+    setSavingTags(true);
+    setSaveTagsError(null);
+    try {
+      setPost(await updatePost(id, { tags: merged }));
+    } catch (err) {
+      setSaveTagsError(err);
+    } finally {
+      setSavingTags(false);
+    }
+  }
 
   async function handleDelete() {
     if (!window.confirm(`Delete "${post.title}"?`)) return;
@@ -65,6 +86,7 @@ export default function PostPage() {
       <p><Link to="/">← All posts</Link></p>
       <h1>{post.title}</h1>
       <p className="meta">by {post.author}</p>
+      <TagList tags={post.tags} />
       {post.picture && <img className="hero" src={imageUrl(post.picture)} alt="" />}
       <div className="content">{post.content}</div>
 
@@ -92,10 +114,14 @@ export default function PostPage() {
         {tags.error && <ErrorBox error={tags.error} />}
         {tags.result && (
           <div>
-            <p className="meta">Suggested tags (not saved):</p>
+            <p className="meta">Suggested tags:</p>
             <ul className="tags">
-              {tags.result.tags.map((t) => <li key={t}>#{t}</li>)}
+              {tags.result.tags.map((t) => <li key={t} className="tag">#{t}</li>)}
             </ul>
+            <button type="button" className="button secondary small" disabled={savingTags} onClick={saveSuggestedTags}>
+              {savingTags ? 'Saving…' : 'Add to post'}
+            </button>
+            {saveTagsError && <ErrorBox error={saveTagsError} />}
           </div>
         )}
       </section>

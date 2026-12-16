@@ -1,8 +1,18 @@
 import type { Request, Response } from 'express';
-import PostService from './posts.service.ts';
+import PostService, { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './posts.service.ts';
 import HttpError from '../../shared/http/HttpError.ts';
 
 type IdParams = { id: string };
+
+// A positive whole number from the query string, `fallback` when absent.
+function positiveInt(value: unknown, name: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
+  if (value === undefined || value === '') return fallback;
+  if (typeof value !== 'string' || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > max) {
+    throw new HttpError(400, `${name} must be a whole number from 1 to ${max}`);
+  }
+  return Number(value);
+}
+
 
 // Errors are thrown, not caught here: Express 5 passes a rejected handler to errorHandler.ts.
 class PostController {
@@ -11,8 +21,17 @@ class PostController {
     res.status(201).json(post);
   }
 
+  // ?page=2&limit=10&tag=rag -> { items, total, page, limit, pages }
   async getAll(req: Request, res: Response) {
-    res.json(await PostService.getAll());
+    const { tag } = req.query;
+    if (tag !== undefined && typeof tag !== 'string') throw new HttpError(400, 'tag must be a single value');
+    const page = positiveInt(req.query.page, 'page', 1, 10_000);
+    const limit = positiveInt(req.query.limit, 'limit', DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+    res.json(await PostService.list({ page, limit, tag: tag || undefined }));
+  }
+
+  async tags(req: Request, res: Response) {
+    res.json(await PostService.tags());
   }
 
   async getOne(req: Request<IdParams>, res: Response) {
