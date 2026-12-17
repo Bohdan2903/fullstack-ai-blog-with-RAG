@@ -62,6 +62,54 @@ jobs:
           path: client/dist
           retention-days: 7
 
+  e2e:
+    name: Browser tests (Playwright)
+    needs: [api-tests, client-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # The API stores posts and chats here. Users go to PGlite (DATABASE_URL stays empty), and
+      # the AI endpoints are stubbed in the browser, so no other service is needed.
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      # The Vite dev server the browser talks to is started from client/ by playwright.config.ts.
+      - run: npm ci --no-audit --no-fund
+        working-directory: client
+
+      - run: npx playwright install --with-deps chromium
+
+      # playwright.config.ts starts the API and the client itself and blanks the model keys, SMTP
+      # and Google, so this job can never spend quota or send mail.
+      - run: npm run e2e
+        env:
+          E2E_DB_URL: mongodb://127.0.0.1:27017/posts_e2e
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
   docker:
     name: Docker images + smoke test
     needs: [api-tests, client-build]
