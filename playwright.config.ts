@@ -66,7 +66,9 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `npm --prefix client run dev -- --port ${CLIENT_PORT} --strictPort`,
+      // --host is explicit: vite binds "localhost", which resolves to ::1 on some machines
+      // while the url below is polled over IPv4, and the server then looks like it never started.
+      command: `npm --prefix client run dev -- --host 127.0.0.1 --port ${CLIENT_PORT} --strictPort`,
       url: BASE_URL,
       // The dev server proxies /api to the API above, so the browser sees one origin.
       env: { API_URL: `http://127.0.0.1:${API_PORT}` },
