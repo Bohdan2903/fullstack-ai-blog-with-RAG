@@ -6,7 +6,8 @@ import { getAiDeps } from './modules/ai/container.ts';
 import { closeDb, initDb } from './modules/auth/db/index.ts';
 import { jwtSecret } from './modules/auth/auth.config.ts';
 import { describeError } from './shared/http/errorLog.ts';
-import { drainIndexing, pendingIndexing } from './modules/posts/indexQueue.ts';
+import { drainIndexing, pendingIndexing, setIndexJobStore, startIndexWorker, stopIndexWorker } from './modules/posts/indexQueue.ts';
+import { MongoIndexJobStore } from './modules/posts/indexJobStore.ts';
 import { MongoCounterStore, setCounterStore } from './shared/http/counterStore.ts';
 
 const DB_URL = process.env.DB_URL;
@@ -42,9 +43,12 @@ function handleShutdown(server: Server) {
       server.close(() => resolve());
       server.closeIdleConnections();
     });
-    // Index jobs still queued get a moment; whatever is left is rebuilt by npm run ai:reindex.
-    if (pendingIndexing() > 0) {
-      console.log(`Waiting for ${pendingIndexing()} index job(s)`);
+    stopIndexWorker();
+    // Index jobs still queued get a moment. Whatever is left stays in MongoDB and is picked up by
+    // the next start; npm run ai:reindex rebuilds the index if it ever falls behind.
+    const queued = await pendingIndexing();
+    if (queued > 0) {
+      console.log(`Waiting for ${queued} index job(s)`);
       await Promise.race([drainIndexing(), sleep(INDEX_DRAIN_MS)]);
     }
     await Promise.allSettled([mongoose.disconnect(), closeDb()]);
@@ -65,6 +69,11 @@ async function startApp() {
   const counters = new MongoCounterStore();
   await counters.ensureIndexes();
   setCounterStore(counters);
+  // RAG index jobs survive restarts and deploys; unfinished ones are picked up here.
+  const indexJobs = new MongoIndexJobStore();
+  await indexJobs.ensureIndexes();
+  setIndexJobStore(indexJobs);
+  await startIndexWorker();
   // Users (PostgreSQL); migrations run here, before the server takes requests.
   await initDb();
 

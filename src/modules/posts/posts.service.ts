@@ -2,7 +2,7 @@ import type { UploadedFile } from 'express-fileupload';
 import Post, { type PostFields } from './post.model.ts';
 import FileService from './files.service.ts';
 import { normalizeTag } from './tags.ts';
-import { enqueueIndexing } from './indexQueue.ts';
+import { enqueuePostIndexing, enqueuePostRemoval } from './indexQueue.ts';
 import HttpError from '../../shared/http/HttpError.ts';
 import type { AuthUser } from '../auth/tokens.ts';
 import { isLimited, PICTURES_NEED_VERIFIED_EMAIL, UNVERIFIED_POSTS_LIMIT_REACHED, unverifiedPostsPerDay } from '../auth/access.ts';
@@ -64,9 +64,9 @@ class PostService {
       await FileService.removeFile(fields.picture);
       throw err;
     }
-    const post = created.toObject();
-    // In the background (indexQueue.ts): the response does not wait for the embeddings.
-    enqueueIndexing('index', (indexer) => indexer.indexPost(post));
+    // The job is stored before the response (indexQueue.ts), so a crash here cannot leave the
+    // post saved and unindexed; the embeddings themselves run in the background.
+    await enqueuePostIndexing(created.toObject());
     return created;
   }
 
@@ -120,8 +120,7 @@ class PostService {
       return null;
     }
     if (changes.picture && previousPicture !== changes.picture) await FileService.removeFile(previousPicture);
-    const post = updated.toObject();
-    enqueueIndexing('reindex', (indexer) => indexer.reindexPost(post));
+    await enqueuePostIndexing(updated.toObject());
     return updated;
   }
 
@@ -132,7 +131,7 @@ class PostService {
     const deleted = await Post.findByIdAndDelete(id);
     if (deleted) {
       await FileService.removeFile(deleted.picture);
-      enqueueIndexing('remove', (indexer) => indexer.removePost(id));
+      await enqueuePostRemoval(id);
     }
     return deleted;
   }
