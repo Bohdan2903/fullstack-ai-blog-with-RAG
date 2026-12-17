@@ -224,7 +224,6 @@
     @apply text-ink-soft text-sm font-medium;
   }
 
-  .input,
   .field input,
   .form input,
   .form textarea,

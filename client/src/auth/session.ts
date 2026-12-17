@@ -29,8 +29,6 @@ export function subscribeSession(listener: () => void): () => void {
 
 export const getSessionSnapshot = (): SessionState => state;
 
-export const getAccessToken = (): string | null => accessToken;
-
 export function setSession(result: AuthResult): void {
   accessToken = result.accessToken;
   publish({ status: 'authenticated', user: result.user });
