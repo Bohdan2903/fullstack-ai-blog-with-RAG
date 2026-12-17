@@ -215,10 +215,20 @@ jobs:
           echo
           test "$(curl -fsS http://127.0.0.1:5050/api/posts | jq .total)" -ge 1
 
-          chunks=$(docker exec mongo \
-            mongosh ci --quiet --eval 'db.post_chunks.countDocuments()')
+          # Indexing is a background job now (src/modules/posts/indexQueue.ts): the write is
+          # answered before the chunks exist, so wait for them instead of looking once.
+          for _ in $(seq 1 30); do
+            chunks=$(docker exec mongo mongosh ci --quiet --eval 'db.post_chunks.countDocuments()')
+            [ "$chunks" -ge 1 ] && break
+            sleep 2
+          done
           echo "post_chunks: $chunks"
           test "$chunks" -ge 1
+
+          # And the job it came from finished, rather than being stuck or still retrying.
+          jobs_left=$(docker exec mongo mongosh ci --quiet --eval 'db.index_jobs.countDocuments()')
+          echo "index_jobs left: $jobs_left"
+          test "$jobs_left" -eq 0
 
       - name: Smoke test the web container
         run: |
