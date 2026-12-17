@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from './schema.ts';
 
@@ -6,7 +7,9 @@ import * as schema from './schema.ts';
 // WebAssembly that runs in-process. Both give the same query API, typed once here.
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-export const MIGRATIONS_DIR = new URL('./migrations/', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows the latter gives "/C:/…", a path fs cannot open,
+// so the migrations were found on Linux (and in CI) but not on a Windows machine.
+export const MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url));
 
 export interface DbHandle {
   db: Database;
