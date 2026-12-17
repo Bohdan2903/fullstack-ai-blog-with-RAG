@@ -2,18 +2,28 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import HttpError from '../../shared/http/HttpError.ts';
 import { countHit, resetCounters } from '../../shared/http/counterStore.ts';
 import { getMailer, type Mailer } from '../../shared/mail/mailer.ts';
+import { renderActionMail } from '../../shared/mail/templates.ts';
 import { appUrl } from './auth.config.ts';
 import { getDb } from './db/index.ts';
 import { emailTokens, refreshTokens, users, type EmailTokenPurpose, type User } from './db/schema.ts';
+import AccountDeletion from './accountDeletion.service.ts';
 import { hashPassword } from './passwords.ts';
 import { hashRefreshToken as hashToken, newRefreshToken as newToken } from './tokens.ts';
 import { publicUser, type PublicUser } from './auth.service.ts';
 
-// Mail links: verify the email address, reset a forgotten password. A link carries a random
-// single-use token; only its SHA-256 hash is stored (email_tokens). The link opens a page of the
-// app, which POSTs the token: a GET would be used up by mail scanners that open links in advance.
+// Mail links: verify the email address, reset a forgotten password, confirm deleting the account.
+// A link carries a random single-use token; only its SHA-256 hash is stored (email_tokens). The
+// link opens a page of the app, which POSTs the token: a GET would be used up by mail scanners
+// that open links in advance, and for the deletion link that would delete the account by itself.
+// The bodies come from shared/mail/templates.ts (HTML and text of the same message).
 
-const LIFETIME_MS: Record<EmailTokenPurpose, number> = { verify: 24 * 3600 * 1000, reset: 3600 * 1000 };
+// Short for the deletion link: it is the one that cannot be undone, so a link left in an inbox
+// stops working quickly.
+const LIFETIME_MS: Record<EmailTokenPurpose, number> = {
+  verify: 24 * 3600 * 1000,
+  reset: 3600 * 1000,
+  delete: 15 * 60 * 1000,
+};
 // At most one mail of each kind per user per minute: anyone can ask the site to mail an address.
 const RESEND_AFTER_MS = 60 * 1000;
 const INVALID_LINK = 'This link is invalid or has expired';
@@ -103,14 +113,14 @@ class AccountMailService {
     await setup.mailer.send({
       to: user.email,
       subject: 'Confirm your email',
-      text: [
-        'Hi,',
-        '',
-        'Open this link to confirm your email address for the blog:',
-        link(setup.base, 'verify-email', token),
-        '',
-        'The link works once and expires in 24 hours. If you did not sign up, ignore this mail.',
-      ].join('\n'),
+      ...renderActionMail({
+        heading: 'Confirm your email',
+        intro:
+          'Confirm this address to lift the limits on a new account: more AI requests and posts a day, and pictures on your posts.',
+        buttonLabel: 'Confirm my email',
+        url: link(setup.base, 'verify-email', token),
+        note: 'The link works once and expires in 24 hours. If you did not sign up, ignore this mail.',
+      }),
     });
     return true;
   }
@@ -146,15 +156,51 @@ class AccountMailService {
     await setup.mailer.send({
       to: user.email,
       subject: 'Reset your password',
-      text: [
-        'Hi,',
-        '',
-        'Someone (hopefully you) asked to reset the password for your blog account. Open this link to choose a new one:',
-        link(setup.base, 'reset-password', token),
-        '',
-        'The link works once and expires in 1 hour. If you did not ask for it, ignore this mail: your password stays the same.',
-      ].join('\n'),
+      ...renderActionMail({
+        heading: 'Reset your password',
+        intro: 'Someone (hopefully you) asked to reset the password of your blog account. Choose a new one here.',
+        buttonLabel: 'Choose a new password',
+        url: link(setup.base, 'reset-password', token),
+        note: 'The link works once and expires in 1 hour. If you did not ask for it, ignore this mail: your password stays the same.',
+      }),
     });
+  }
+
+  // Mails the link that confirms deleting the account. The mail is the second factor: knowing the
+  // password (or holding a stolen session) is not enough, the address has to be reachable too.
+  async requestAccountDeletion(userId: string): Promise<void> {
+    const setup = mailSetup();
+    if (!setup) throw new HttpError(503, MAIL_OFF);
+    const [user] = await getDb().select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) throw new HttpError(401, 'Authentication required');
+    const token = await issueToken(user.id, 'delete');
+    if (!token) throw new HttpError(429, 'We just sent a mail. Wait a minute before asking again.');
+    if (!(await withinDailyMailCap())) return;
+    await setup.mailer.send({
+      to: user.email,
+      subject: 'Confirm deleting your account',
+      ...renderActionMail({
+        heading: 'Delete your account?',
+        intro:
+          'You asked to delete your blog account. Your posts stay on the blog without your name; your saved chats and everything the AI remembers of them are deleted. This cannot be undone.',
+        buttonLabel: 'Confirm deletion',
+        url: link(setup.base, 'delete-account', token),
+        note: 'The link works once and expires in 15 minutes. Opening it only shows a confirmation page - nothing is deleted until you press the button there. If you did not ask for this, ignore this mail and change your password.',
+      }),
+    });
+  }
+
+  // Runs the deletion for a valid link. The token is checked first and used up last, inside the
+  // transaction that removes the account, so an interrupted run leaves the link working and the
+  // user can simply press the button again (accountDeletion.service.ts).
+  async confirmAccountDeletion(token: string): Promise<void> {
+    const [row] = await getDb()
+      .select({ userId: emailTokens.userId })
+      .from(emailTokens)
+      .where(and(eq(emailTokens.tokenHash, hashToken(token)), eq(emailTokens.purpose, 'delete'), gt(emailTokens.expiresAt, new Date())))
+      .limit(1);
+    if (!row) throw new HttpError(400, INVALID_LINK);
+    await AccountDeletion.deleteAccount(row.userId, token);
   }
 
   // Sets the new password and ends every session of the user. Opening the mail link also proves the

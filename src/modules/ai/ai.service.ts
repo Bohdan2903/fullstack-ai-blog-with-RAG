@@ -67,6 +67,10 @@ function turnToUIMessages(threadId: string, turn: Turn, i: number) {
 // part of the key: nobody can continue (or read) another user's conversation by sending its id.
 export const memoryKey = (userId: string, threadId: string) => `${userId}:${threadId}`;
 
+// How many of a user's chats one account deletion clears the agent memory for. A user cannot have
+// more (the chat list is capped at the same number), so in practice this is "all of them".
+const MAX_THREADS_PER_USER = 500;
+
 class AiService {
   // Without a threadId the question is one-off: the graph runs without the checkpointer, so nothing
   // is stored for it. `signal` stops the run when the client disconnects.
@@ -134,6 +138,27 @@ class AiService {
       console.error('[ai] deleting agent memory failed:', err instanceof Error ? err.message : err);
     }
     return existed;
+  }
+
+  // Everything the AI side keeps about one user, for deleting their account: the saved
+  // transcripts and the agent's own memory of each thread. Safe to run again - a thread that is
+  // already gone is skipped - because the deletion as a whole has to be retryable
+  // (docs/DATA_OWNERSHIP.md).
+  async deleteUserData(userId: string): Promise<number> {
+    const deps = getAiDeps();
+    // The checkpoints are keyed by thread, so the list has to be read before the transcripts go.
+    const threads = await deps.threads.list(userId, MAX_THREADS_PER_USER);
+    for (const { threadId } of threads) {
+      try {
+        const checkpointer = await deps.checkpointer;
+        await checkpointer.deleteThread(memoryKey(userId, threadId));
+      } catch (err) {
+        // The transcript still goes: a checkpoint left behind is unreachable (its key holds the
+        // user id, which no longer belongs to anyone) and costs only storage.
+        console.error('[ai] deleting agent memory failed:', err instanceof Error ? err.message : err);
+      }
+    }
+    return deps.threads.deleteByUser(userId);
   }
 
   async summarize(post: PostView) {

@@ -30,6 +30,7 @@
   --accent-soft: #e9effd;
   --danger: #b4341a;
   --danger-soft: #fdeeea;
+  --danger-surface: #b4341a;
   --warn-ink: #7a4a12;
   --warn-soft: #fdf3dc;
   --ok-ink: #1a6b3a;
@@ -51,6 +52,7 @@
   --accent-soft: #1b2436;
   --danger: #f0907a;
   --danger-soft: #2a1a17;
+  --danger-surface: #c23d22;
   --warn-ink: #e8c07a;
   --warn-soft: #2a2316;
   --ok-ink: #7fd3a0;
@@ -82,6 +84,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-surface: var(--danger-surface);
   --color-warn-ink: var(--warn-ink);
   --color-warn-soft: var(--warn-soft);
   --color-ok-ink: var(--ok-ink);
@@ -168,6 +171,12 @@
 
   .button.secondary {
     @apply bg-accent-soft text-accent border-line border;
+  }
+
+  /* Deleting an account and the like: the same red in both themes, so the weight of the action
+     never depends on which one the reader is in. */
+  .button.danger {
+    @apply bg-danger-surface text-white;
   }
 
   .button.small {

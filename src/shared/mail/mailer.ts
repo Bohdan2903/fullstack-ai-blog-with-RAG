@@ -10,7 +10,10 @@ import nodemailer, { type Transporter } from 'nodemailer';
 export interface MailMessage {
   to: string;
   subject: string;
+  // Both parts of the same message (shared/mail/templates.ts). The text part is not only a
+  // fallback: a mail without one is far more likely to be filed as spam.
   text: string;
+  html?: string;
 }
 
 export interface Mailer {
@@ -27,12 +30,13 @@ export class SmtpMailer implements Mailer {
     this.from = from;
   }
 
-  async send({ to, subject, text }: MailMessage) {
-    await this.transport.sendMail({ from: this.from, to, subject, text });
+  async send({ to, subject, text, html }: MailMessage) {
+    await this.transport.sendMail({ from: this.from, to, subject, text, ...(html ? { html } : {}) });
   }
 }
 
 export class ConsoleMailer implements Mailer {
+  // The text part only: it carries the same link, and the HTML would bury it in markup.
   async send({ to, subject, text }: MailMessage) {
     console.log(`[mail] (not sent: SMTP is not configured) to=${to} subject="${subject}"\n${text}`);
   }

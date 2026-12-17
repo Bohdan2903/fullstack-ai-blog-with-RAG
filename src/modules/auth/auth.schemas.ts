@@ -38,6 +38,7 @@ export const loginSchema = z.object({
 export const verifyEmailSchema = z.object({ token: mailToken });
 export const forgotPasswordSchema = z.object({ email });
 export const resetPasswordSchema = z.object({ token: mailToken, password: newPassword });
+export const confirmAccountDeletionSchema = z.object({ token: mailToken });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

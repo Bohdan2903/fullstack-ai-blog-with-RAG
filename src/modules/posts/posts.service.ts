@@ -22,6 +22,11 @@ export function canEdit(user: AuthUser, post: { authorId?: string | null }): boo
 
 const NOT_YOURS = 'You can only change your own posts';
 
+// The name a deleted account's posts are shown under. Posts stay on the blog, the identity does
+// not (docs/DATA_OWNERSHIP.md). After this a post looks exactly like one written before logins
+// existed: no owner, so only an admin may change it (canEdit above).
+export const DELETED_AUTHOR = 'Deleted user';
+
 export const DEFAULT_PAGE_SIZE = 10;
 export const MAX_PAGE_SIZE = 50;
 
@@ -122,6 +127,19 @@ class PostService {
     if (changes.picture && previousPicture !== changes.picture) await FileService.removeFile(previousPicture);
     await enqueuePostIndexing(updated.toObject());
     return updated;
+  }
+
+  // Takes the author's name and id off every post of one user, for an account deletion, and
+  // queues a reindex of each so the RAG stops citing the old name. Returns how many posts changed.
+  // Safe to run again: a second run matches no post and queues nothing.
+  async anonymizeAuthor(authorId: string): Promise<number> {
+    const posts = await Post.find({ authorId }, { _id: 1 }).lean<{ _id: unknown }[]>();
+    if (posts.length === 0) return 0;
+    await Post.updateMany({ authorId }, { $set: { author: DELETED_AUTHOR }, $unset: { authorId: '' } });
+    // Read back what was stored, so the chunks are built from the post as it now is.
+    const updated = await Post.find({ _id: { $in: posts.map((p) => p._id) } });
+    for (const post of updated) await enqueuePostIndexing(post.toObject());
+    return posts.length;
   }
 
   async delete(id: string, user: AuthUser) {

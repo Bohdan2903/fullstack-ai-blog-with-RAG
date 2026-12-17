@@ -136,6 +136,22 @@ class AuthController {
     }
   }
 
+  // Step one: mail the confirmation link. Unlike the other mails this one waits for the send, so
+  // a failing SMTP server is reported instead of leaving the user waiting for a mail that never
+  // comes - there is no second chance to notice, the next step needs the link.
+  async requestAccountDeletion(req: Request, res: Response) {
+    await AccountMail.requestAccountDeletion(currentUser(req).id);
+    res.status(202).json({ message: 'We sent a link to confirm deleting your account. It expires in 15 minutes.' });
+  }
+
+  // Step two: the link's token, sent by the confirmation page. The session ends here whatever
+  // happened, so the browser is not left holding a cookie for an account that is gone.
+  async confirmAccountDeletion(req: Request<object, unknown, { token: string }>, res: Response) {
+    await AccountMail.confirmAccountDeletion(req.body.token);
+    res.clearCookie(REFRESH_COOKIE, cookieOptions());
+    res.status(204).end();
+  }
+
   async resetPassword(req: Request<object, unknown, ResetPasswordInput>, res: Response) {
     await AccountMail.resetPassword(req.body.token, req.body.password);
     res.status(204).end();

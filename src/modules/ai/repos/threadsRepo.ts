@@ -107,6 +107,11 @@ export class MongoThreadsRepo implements ThreadsRepo {
     return res.deletedCount > 0;
   }
 
+  async deleteByUser(userId: string) {
+    const res = await ChatThread.deleteMany({ userId });
+    return res.deletedCount;
+  }
+
   // Chats with an owner; transcripts from before logins are not counted.
   async count() {
     return ChatThread.countDocuments({ userId: { $exists: true } });
@@ -148,6 +153,14 @@ export class MemoryThreadsRepo implements ThreadsRepo {
 
   async delete(userId: string, threadId: string) {
     return this.threads.delete(key(userId, threadId));
+  }
+
+  async deleteByUser(userId: string) {
+    let removed = 0;
+    for (const [id, doc] of this.threads) {
+      if (doc.userId === userId && this.threads.delete(id)) removed += 1;
+    }
+    return removed;
   }
 
   async count() {

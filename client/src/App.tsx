@@ -9,6 +9,8 @@ import VerifyEmailPage from './pages/VerifyEmailPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import AdminPage from './pages/AdminPage';
+import AccountPage from './pages/AccountPage';
+import DeleteAccountPage from './pages/DeleteAccountPage';
 import Header from './components/Header';
 import VerifyBanner from './components/VerifyBanner';
 import RequireAuth from './auth/RequireAuth';
@@ -27,6 +29,9 @@ export default function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          {/* Opened from the mail link, so it must work without a session (auth/authApi.ts). */}
+          <Route path="/delete-account" element={<DeleteAccountPage />} />
+          <Route path="/account" element={<RequireAuth><AccountPage /></RequireAuth>} />
           <Route path="/posts/new" element={<RequireAuth><PostForm /></RequireAuth>} />
           <Route path="/posts/:id/edit" element={<RequireAuth><PostForm /></RequireAuth>} />
           <Route path="/posts/:id" element={<PostPage />} />

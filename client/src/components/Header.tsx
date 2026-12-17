@@ -42,9 +42,12 @@ export default function Header() {
           <ThemeToggle />
           {user ? (
             <>
-              <span className="user-name text-ink hidden max-w-32 truncate text-sm font-medium sm:inline">
+              <NavLink
+                to="/account"
+                className="user-name text-ink hover:text-accent hidden max-w-32 truncate text-sm font-medium no-underline sm:inline"
+              >
                 {user.name}
-              </span>
+              </NavLink>
               {user.role === 'admin' && <span className="badge hidden sm:inline">admin</span>}
               <button type="button" className="link-button ml-1" onClick={() => void logout()}>
                 Log out
