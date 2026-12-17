@@ -20,9 +20,8 @@ export default function AdminPage() {
 function AdminDashboard() {
   return (
     <section>
-      <div className="page-head">
-        <h1>Admin</h1>
-      </div>
+      <h1>Admin</h1>
+      <p className="meta mt-1">Read-only, except for changing a user's role.</p>
       <StatsSection />
       <UsersSection />
     </section>

@@ -34,8 +34,8 @@ export default function VerifyEmailPage() {
   }, [token]);
 
   return (
-    <section className="narrow">
-      <h1>Confirm your email</h1>
+    <section className="narrow py-4">
+      <h1 className="text-center">Confirm your email</h1>
       {result === null && <p className="status">Confirming your email…</p>}
       {result?.ok && (
         <>

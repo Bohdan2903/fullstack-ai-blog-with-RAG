@@ -44,8 +44,8 @@ export default function ResetPasswordPage() {
 
   if (!token) {
     return (
-      <section className="narrow">
-        <h1>Choose a new password</h1>
+      <section className="narrow py-4">
+        <h1 className="text-center">Choose a new password</h1>
         <div className="alert" role="alert">{INVALID}</div>
         <p><Link to="/forgot-password">Request a new reset link</Link></p>
       </section>
@@ -53,14 +53,14 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <section className="narrow">
-      <h1>Choose a new password</h1>
+    <section className="narrow py-4">
+      <h1 className="text-center">Choose a new password</h1>
       <ErrorBox error={error} />
-      <form className="form" onSubmit={onSubmit} noValidate>
+      <form className="form card mt-6 p-6" onSubmit={onSubmit} noValidate>
         <Field label="New password" name="password" type="password" autoComplete="new-password" value={password} onChange={setPassword} error={fieldErrors.password} />
         <Field label="Confirm password" name="confirm" type="password" autoComplete="new-password" value={confirm} onChange={setConfirm} error={fieldErrors.confirm} />
         <p className="meta">The password must be 8 to 72 characters.</p>
-        <div className="row">
+        <div className="flex flex-wrap items-center gap-4">
           <button type="submit" className="button" disabled={busy}>{busy ? 'Saving…' : 'Set new password'}</button>
         </div>
         {error && <p className="meta"><Link to="/forgot-password">Request a new reset link</Link></p>}

@@ -15,10 +15,11 @@ import RequireAuth from './auth/RequireAuth';
 
 export default function App() {
   return (
-    <>
+    // min-h-screen with the footer pushed down, so a short page still fills the window.
+    <div className="flex min-h-screen flex-col">
       <Header />
       <VerifyBanner />
-      <main className="container">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 sm:px-6">
         <Routes>
           <Route path="/" element={<PostsList />} />
           <Route path="/login" element={<LoginPage />} />
@@ -32,9 +33,37 @@ export default function App() {
           <Route path="/ask" element={<RequireAuth><AskPage /></RequireAuth>} />
           <Route path="/ask/:threadId" element={<RequireAuth><AskPage /></RequireAuth>} />
           <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
-          <Route path="*" element={<p className="empty">Page not found.</p>} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-    </>
+      <Footer />
+    </div>
+  );
+}
+
+function NotFound() {
+  return (
+    <section className="py-16 text-center">
+      <h1>Page not found</h1>
+      <p className="meta mt-2">The address does not match any page of this blog.</p>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="border-line mt-8 border-t">
+      <div className="text-muted mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2 px-5 py-6 text-xs sm:px-6">
+        <span>A blog with a RAG agent over its own posts.</span>
+        <a
+          className="hover:text-ink no-underline"
+          href="https://github.com/Bohdan2903/fullstack-ai-blog-with-RAG"
+          rel="noreferrer noopener"
+          target="_blank"
+        >
+          Source on GitHub
+        </a>
+      </div>
+    </footer>
   );
 }

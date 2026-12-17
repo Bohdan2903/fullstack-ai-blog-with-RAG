@@ -7,6 +7,9 @@ import { isLimitedUser } from '../auth/permissions';
 
 const LIMITS = 'Until then you get a few posts and AI requests a day, without pictures.';
 
+const BANNER =
+  'bg-warn-soft text-warn-ink border-line flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-5 py-2 text-sm sm:px-6';
+
 // Thin banner under the header for a logged-in user whose email is not confirmed yet, with what
 // that limits (server: auth/access.ts). "We sent a link" and "Send again" only when the server
 // can send mail.
@@ -17,7 +20,7 @@ export default function VerifyBanner() {
   if (!user || !isLimitedUser(user)) return null;
   if (!options.email) {
     return (
-      <div className="verify-banner" role="status">
+      <div className={BANNER} role="status">
         <span>Your email is not confirmed. {LIMITS}</span>
       </div>
     );
@@ -39,12 +42,17 @@ export default function VerifyBanner() {
   }
 
   return (
-    <div className="verify-banner" role="status">
+    <div className={BANNER} role="status">
       <span>Confirm your email: we sent a link to {user.email}. {LIMITS}</span>
-      <button type="button" className="link-button" disabled={busy} onClick={() => void resend()}>
+      <button
+        type="button"
+        className="cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold underline underline-offset-2 disabled:opacity-55"
+        disabled={busy}
+        onClick={() => void resend()}
+      >
         {busy ? 'Sending…' : 'Send again'}
       </button>
-      {message && <span className={message.isError ? 'field-error' : 'meta'}>{message.text}</span>}
+      {message && <span className={message.isError ? 'font-medium' : 'opacity-80'}>{message.text}</span>}
     </div>
   );
 }
