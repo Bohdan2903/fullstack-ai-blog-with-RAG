@@ -33,3 +33,9 @@ crash.log
 
 # Local PGlite database (no DATABASE_URL)
 .data/
+
+# Playwright (reports and traces of a local run)
+test-results/
+playwright-report/
+blob-report/
+.playwright/

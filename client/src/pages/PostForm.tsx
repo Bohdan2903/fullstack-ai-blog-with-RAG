@@ -106,10 +106,10 @@ export default function PostForm() {
   if (loading) return <Loading>Loading post…</Loading>;
   if (denied) {
     return (
-      <section>
+      <section className="narrow text-center">
         <h1>Edit post</h1>
-        <p className="notice">You can edit only your own posts.</p>
-        <Link to={`/posts/${id}`}>Back to the post</Link>
+        <p className="notice mt-4">You can edit only your own posts.</p>
+        <p className="mt-4"><Link to={`/posts/${id}`}>Back to the post</Link></p>
       </section>
     );
   }
@@ -120,46 +120,62 @@ export default function PostForm() {
   return (
     <section>
       <h1>{isEdit ? 'Edit post' : 'New post'}</h1>
+      <p className="meta mt-1">
+        {isEdit ? 'Changes are published as soon as you save.' : 'Published straight away, and indexed for the AI chat a moment later.'}
+      </p>
       <ErrorBox error={error} />
 
-      <form className="form" onSubmit={onSubmit}>
-        <label>
+      <form className="form mt-6" onSubmit={onSubmit}>
+        <label className="grid gap-1.5">
           Title
           <input name="title" value={fields.title} onChange={onChange} required />
         </label>
-        <label>
+        <label className="grid gap-1.5">
           Content
-          <textarea name="content" rows={10} value={fields.content} onChange={onChange} required />
+          <textarea name="content" rows={14} value={fields.content} onChange={onChange} required />
         </label>
-        <label>
-          Tags <span className="meta">(optional, up to {MAX_TAGS}, separated by commas)</span>
+        <label className="grid gap-1.5">
+          <span>
+            Tags <span className="meta font-normal">(optional, up to {MAX_TAGS}, separated by commas)</span>
+          </span>
           <input name="tags" value={fields.tags} onChange={onChange} placeholder="rag, node-js, cooking" />
           {tagPreview.length > 0 && (
-            <ul className="tags" aria-label="Tags to save">
+            <ul className="tags mt-1" aria-label="Tags to save">
               {tagPreview.map((t) => <li key={t} className="tag">#{t}</li>)}
             </ul>
           )}
         </label>
         {isLimitedUser(user) ? (
-          <p className="meta">Pictures can be added once your email is confirmed.</p>
+          <p className="notice">Pictures can be added once your email is confirmed.</p>
         ) : (
-          <label>
-            Picture {isEdit && currentPicture && !file && <span className="meta">(leave empty to keep the current one)</span>}
+          <label className="grid gap-1.5">
+            <span>
+              Picture{' '}
+              {isEdit && currentPicture && !file && (
+                <span className="meta font-normal">(leave empty to keep the current one)</span>
+              )}
+            </span>
             <input
               type="file"
               accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+              className="file:bg-sunken file:text-ink-soft text-muted cursor-pointer text-sm file:mr-3
+                file:cursor-pointer file:rounded-md file:border-0 file:px-3 file:py-1.5 file:text-sm"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
             <span className="meta">PNG, JPEG, GIF, WebP or AVIF, up to 5 MB</span>
           </label>
         )}
-        {shownPicture && <img className="preview" src={shownPicture} alt="" />}
+        {shownPicture && (
+          <img className="border-line max-h-80 w-full rounded-xl border object-cover" src={shownPicture} alt="" />
+        )}
 
-        <div className="row">
+        <div className="border-line flex items-center gap-4 border-t pt-5">
           <button type="submit" className="button" disabled={saving}>
             {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create post'}
           </button>
-          <Link to={isEdit ? `/posts/${id}` : '/'}>Cancel</Link>
+          <Link to={isEdit ? `/posts/${id}` : '/'} className="text-muted text-sm no-underline hover:underline">
+            Cancel
+          </Link>
         </div>
       </form>
     </section>

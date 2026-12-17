@@ -3,7 +3,14 @@ import { validateBody } from '../../shared/http/validate.ts';
 import { createRateLimit } from '../../shared/http/rateLimit.ts';
 import AuthController from './auth.controller.ts';
 import { requireAuth } from './auth.middleware.ts';
-import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema, verifyEmailSchema } from './auth.schemas.ts';
+import {
+  confirmAccountDeletionSchema,
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+  verifyEmailSchema,
+} from './auth.schemas.ts';
 import { getAuthConfig } from './auth.config.ts';
 
 // Mounted at /api/auth (src/routes.ts).
@@ -36,5 +43,21 @@ authRouter.post('/forgot-password', authRateLimit, validateBody(forgotPasswordSc
 authRouter.get('/google', authRateLimit, AuthController.googleStart);
 authRouter.get('/google/callback', authRateLimit, AuthController.googleCallback);
 authRouter.post('/reset-password', authRateLimit, validateBody(resetPasswordSchema), AuthController.resetPassword);
+
+// Deleting an account takes two steps: a logged-in request that mails a link, and a confirmation
+// that carries the link's token. Confirming needs no login - the token is the proof, and the user
+// may be reading the mail in another browser - and it is a POST, because mail scanners open links
+// on their own and a GET would delete the account for them.
+//
+// Both carry authRateLimit inline, like every other route here. Do not also mount it with
+// router.use for these paths, as a CodeQL suggestion once proposed: createRateLimit counts every
+// call, so applying it twice halves the real limit (measured: 10 became 5).
+authRouter.post('/request-account-deletion', authRateLimit, requireAuth, AuthController.requestAccountDeletion);
+authRouter.post(
+  '/confirm-account-deletion',
+  authRateLimit,
+  validateBody(confirmAccountDeletionSchema),
+  AuthController.confirmAccountDeletion,
+);
 
 export default authRouter;

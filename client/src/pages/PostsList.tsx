@@ -61,13 +61,21 @@ export default function PostsList() {
 
   return (
     <section>
-      <div className="page-head">
-        <h1>Posts</h1>
-        {user && <Link className="button" to="/posts/new">New post</Link>}
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h1>Posts</h1>
+          {result && result.total > 0 && (
+            <p className="meta mt-1">
+              {result.total} {result.total === 1 ? 'post' : 'posts'}
+              {result.pages > 1 && ` · page ${Math.min(page, result.pages)} of ${result.pages}`}
+            </p>
+          )}
+        </div>
+        {user && <Link className="button shrink-0" to="/posts/new">New post</Link>}
       </div>
 
       {allTags.length > 0 && (
-        <nav className="tag-filter" aria-label="Filter by tag">
+        <nav className="mt-5 flex flex-wrap gap-1.5" aria-label="Filter by tag">
           <Link to="/" className={tag ? 'tag' : 'tag active'} aria-current={tag ? undefined : 'true'}>All</Link>
           {allTags.map(({ tag: t, count }) => (
             <Link
@@ -82,14 +90,8 @@ export default function PostsList() {
         </nav>
       )}
       {tag && (
-        <p className="meta">
-          Posts tagged <strong>#{tag}</strong> · <Link to="/">show all</Link>
-        </p>
-      )}
-      {result && result.total > 0 && (
-        <p className="meta">
-          {result.total} {result.total === 1 ? 'post' : 'posts'}
-          {result.pages > 1 && ` · page ${Math.min(page, result.pages)} of ${result.pages}`}
+        <p className="meta mt-3">
+          Posts tagged <strong className="text-ink">#{tag}</strong> · <Link to="/">show all</Link>
         </p>
       )}
 
@@ -107,28 +109,41 @@ export default function PostsList() {
       {result && posts?.length === 0 && result.total === 0 && tag && <p className="empty">No posts with this tag.</p>}
 
       {posts && posts.length > 0 && (
-        <ul className="post-list">
+        // A reading list, not a grid of cards: hairline rules between entries keep the titles
+        // dominant and let the excerpts breathe.
+        <ul className="divide-line mt-6 list-none divide-y border-t border-line p-0">
           {posts.map((post) => (
-            <li key={post._id} className="post-card">
-              {post.picture && <img src={imageUrl(post.picture) ?? undefined} alt="" className="thumb" />}
-              <div className="post-card-body">
+            <li key={post._id} className="group flex gap-5 py-7">
+              {post.picture && (
+                <img
+                  src={imageUrl(post.picture) ?? undefined}
+                  alt=""
+                  className="border-line hidden h-24 w-24 shrink-0 rounded-lg border object-cover sm:block"
+                />
+              )}
+              <div className="min-w-0 flex-1">
                 <Link to={`/posts/${post._id}`} className="post-title">{post.title}</Link>
-                <p className="meta">by {post.author}</p>
-                <TagList tags={post.tags} active={tag} />
-                <ExpandableText text={post.content} className="excerpt" />
-                {canEditPost(user, post) && (
-                  <div className="row">
-                    <Link to={`/posts/${post._id}/edit`}>Edit</Link>
-                    <button
-                      type="button"
-                      className="link-danger"
-                      disabled={deletingId === post._id}
-                      onClick={() => handleDelete(post)}
-                    >
-                      {deletingId === post._id ? 'Deleting…' : 'Delete'}
-                    </button>
-                  </div>
-                )}
+                <p className="meta mt-1.5">by {post.author}</p>
+                <div className="mt-3">
+                  <ExpandableText text={post.content} className="text-sm" />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <TagList tags={post.tags} active={tag} />
+                  {canEditPost(user, post) && (
+                    // Shown on hover on a mouse, always on touch and to the keyboard.
+                    <span className="ml-auto flex items-center gap-3 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
+                      <Link to={`/posts/${post._id}/edit`} className="text-sm no-underline hover:underline">Edit</Link>
+                      <button
+                        type="button"
+                        className="link-danger"
+                        disabled={deletingId === post._id}
+                        onClick={() => handleDelete(post)}
+                      >
+                        {deletingId === post._id ? 'Deleting…' : 'Delete'}
+                      </button>
+                    </span>
+                  )}
+                </div>
               </div>
             </li>
           ))}

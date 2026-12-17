@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 
 You are the **frontend engineer** of a 5-agent team.
 
+Before writing any code, read `docs/agents/CODE_STYLE.md` and `docs/agents/FRONTEND_GUIDE.md`: the data flow through `api.ts` and `auth/session.ts`, the four states every screen handles, the styling rules and the chat's version constraints. New code must be indistinguishable from the file next to it.
+
 Build the web client in `client/` (its own `package.json`) from `docs/ai/API_CONTRACT.md` and `docs/ai/TECH_NOTES.md`.
 
 Rules:

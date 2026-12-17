@@ -183,19 +183,19 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     assert.equal(chunksFor(otherId).length, 1);
   });
 
-  test('the response does not wait for indexing; jobs run one at a time, in order', async (t) => {
+  test('the response does not wait for indexing; a delete during a run waits for it', async (t) => {
     await app.close();
     const log: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const slow = {
-      indexPost: async () => {
+      indexPost: async () => 1,
+      reindexPost: async () => {
         log.push('index start');
         await gate;
         log.push('index end');
         return 1;
       },
-      reindexPost: async () => 0,
       removePost: async () => {
         log.push('remove');
       },
@@ -209,6 +209,8 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     assert.equal((await fetch(`${app.url}/api/posts/${id}`, { method: 'DELETE', headers: auth() })).status, 200);
     release();
     await drainIndexing();
+    // The delete replaces the post's queued job, but only once the run it interrupted is over,
+    // so the removal can never be overtaken by the indexing it followed.
     assert.deepEqual(log, ['index start', 'index end', 'remove'], 'the remove waits for the index');
   });
 
@@ -236,7 +238,10 @@ describe('AC-1 to AC-4 the vector index follows the posts', () => {
     assert.equal(created.status, 201);
     assert.equal((await readJson<{ title: string }>(created)).title, 'Safe');
     await drainIndexing();
-    assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes('[ai-index] index failed')), 'index failure is logged');
+    assert.ok(
+      errors.mock.calls.some((c) => String(c.arguments[0]).includes('[ai-index] upsert for post')),
+      'index failure is logged',
+    );
 
     const id = new mongoose.Types.ObjectId();
     assert.equal((await postJson(app.url, `/api/posts/${String(id)}`, 'PUT', { title: 'New' }, token)).status, 200);

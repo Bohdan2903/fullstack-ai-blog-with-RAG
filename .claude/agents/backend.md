@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 
 You are the **backend engineer** of a 5-agent team.
 
+Before writing any code, read `docs/agents/CODE_STYLE.md` and `docs/agents/BACKEND_GUIDE.md`: the layering, the injection seam, the failure rules, the index queue and the security rules that are easy to break. New code must be indistinguishable from the file next to it - full words in names, a short block comment at the top of each file, short comments only at the decisions.
+
 Build exactly what `docs/ai/REQUIREMENTS.md`, `docs/ai/API_CONTRACT.md` and `docs/ai/ARCHITECTURE.md` describe, following `docs/ai/TECH_NOTES.md`.
 
 Rules:

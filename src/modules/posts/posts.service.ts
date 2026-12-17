@@ -2,7 +2,7 @@ import type { UploadedFile } from 'express-fileupload';
 import Post, { type PostFields } from './post.model.ts';
 import FileService from './files.service.ts';
 import { normalizeTag } from './tags.ts';
-import { enqueueIndexing } from './indexQueue.ts';
+import { enqueuePostIndexing, enqueuePostRemoval } from './indexQueue.ts';
 import HttpError from '../../shared/http/HttpError.ts';
 import type { AuthUser } from '../auth/tokens.ts';
 import { isLimited, PICTURES_NEED_VERIFIED_EMAIL, UNVERIFIED_POSTS_LIMIT_REACHED, unverifiedPostsPerDay } from '../auth/access.ts';
@@ -21,6 +21,11 @@ export function canEdit(user: AuthUser, post: { authorId?: string | null }): boo
 }
 
 const NOT_YOURS = 'You can only change your own posts';
+
+// The name a deleted account's posts are shown under. Posts stay on the blog, the identity does
+// not (docs/DATA_OWNERSHIP.md). After this a post looks exactly like one written before logins
+// existed: no owner, so only an admin may change it (canEdit above).
+export const DELETED_AUTHOR = 'Deleted user';
 
 export const DEFAULT_PAGE_SIZE = 10;
 export const MAX_PAGE_SIZE = 50;
@@ -64,9 +69,9 @@ class PostService {
       await FileService.removeFile(fields.picture);
       throw err;
     }
-    const post = created.toObject();
-    // In the background (indexQueue.ts): the response does not wait for the embeddings.
-    enqueueIndexing('index', (indexer) => indexer.indexPost(post));
+    // The job is stored before the response (indexQueue.ts), so a crash here cannot leave the
+    // post saved and unindexed; the embeddings themselves run in the background.
+    await enqueuePostIndexing(created.toObject());
     return created;
   }
 
@@ -120,9 +125,21 @@ class PostService {
       return null;
     }
     if (changes.picture && previousPicture !== changes.picture) await FileService.removeFile(previousPicture);
-    const post = updated.toObject();
-    enqueueIndexing('reindex', (indexer) => indexer.reindexPost(post));
+    await enqueuePostIndexing(updated.toObject());
     return updated;
+  }
+
+  // Takes the author's name and id off every post of one user, for an account deletion, and
+  // queues a reindex of each so the RAG stops citing the old name. Returns how many posts changed.
+  // Safe to run again: a second run matches no post and queues nothing.
+  async anonymizeAuthor(authorId: string): Promise<number> {
+    const posts = await Post.find({ authorId }, { _id: 1 }).lean<{ _id: unknown }[]>();
+    if (posts.length === 0) return 0;
+    await Post.updateMany({ authorId }, { $set: { author: DELETED_AUTHOR }, $unset: { authorId: '' } });
+    // Read back what was stored, so the chunks are built from the post as it now is.
+    const updated = await Post.find({ _id: { $in: posts.map((p) => p._id) } });
+    for (const post of updated) await enqueuePostIndexing(post.toObject());
+    return posts.length;
   }
 
   async delete(id: string, user: AuthUser) {
@@ -132,7 +149,7 @@ class PostService {
     const deleted = await Post.findByIdAndDelete(id);
     if (deleted) {
       await FileService.removeFile(deleted.picture);
-      enqueueIndexing('remove', (indexer) => indexer.removePost(id));
+      await enqueuePostRemoval(id);
     }
     return deleted;
   }

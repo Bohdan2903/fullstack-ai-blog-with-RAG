@@ -62,16 +62,14 @@ jobs:
           path: client/dist
           retention-days: 7
 
-  docker:
-    name: Docker images + smoke test
+  e2e:
+    name: Browser tests (Playwright)
     needs: [api-tests, client-build]
-    # arm64, like the t4g server: the smoke test covers the architecture that is deployed, and
-    # the deploy workflow reuses these cached layers.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
-      # A plain MongoDB is enough to start the API and write posts. Vector search ($vectorSearch)
-      # needs Atlas, so search and the agent are covered by the offline tests instead.
+      # The API stores posts and chats here. Users go to PGlite (DATABASE_URL stays empty), and
+      # the AI endpoints are stubbed in the browser, so no other service is needed.
       mongo:
         image: mongo:8
         ports:
@@ -81,25 +79,74 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
-      # Users and refresh tokens (the API runs its migrations on start).
-      postgres:
-        image: postgres:17
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      # The Vite dev server the browser talks to is started from client/ by playwright.config.ts.
+      - run: npm ci --no-audit --no-fund
+        working-directory: client
+
+      - run: npx playwright install --with-deps chromium
+
+      # playwright.config.ts starts the API and the client itself and blanks the model keys, SMTP
+      # and Google, so this job can never spend quota or send mail.
+      - run: npm run e2e
         env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
+          E2E_DB_URL: mongodb://127.0.0.1:27017/posts_e2e
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  docker:
+    name: Docker images + smoke test
+    needs: [api-tests, client-build]
+    # arm64, like the t4g server: the smoke test covers the architecture that is deployed, and
+    # the deploy workflow reuses these cached layers.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    # MongoDB and PostgreSQL run as steps, not `services:`: services are pulled before the first
+    # step, so they could not come after the Docker Hub logout below.
     env:
       API_IMAGE: posts-ai-api:ci
       WEB_IMAGE: posts-ai-web:ci
     steps:
       - uses: actions/checkout@v7
+
+      # Every image we pull is public. The Docker Hub login stored on the runner image was rejected
+      # ("unauthorized: incorrect username or password", Dec 2026), which broke every pull; pulling
+      # anonymously does not depend on it. Prints which registries had stored logins, not the secrets.
+      - name: Pull from Docker Hub anonymously
+        run: |
+          jq -c '{auths: ((.auths // {}) | keys), credsStore, credHelpers}' ~/.docker/config.json 2>/dev/null || true
+          docker logout
+
+      # A plain MongoDB is enough to start the API and write posts. Vector search ($vectorSearch)
+      # needs Atlas, so search and the agent are covered by the offline tests instead.
+      # PostgreSQL holds users and refresh tokens (the API runs its migrations on start).
+      - name: Start MongoDB and PostgreSQL
+        run: |
+          docker run -d --name mongo -p 27017:27017 \
+            --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'" \
+            --health-interval 5s --health-timeout 5s --health-retries 12 \
+            mongo:8
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci \
+            --health-cmd "pg_isready -U ci" \
+            --health-interval 5s --health-timeout 5s --health-retries 12 \
+            postgres:17
 
       - uses: docker/setup-buildx-action@v4
 
@@ -123,6 +170,13 @@ jobs:
 
       - name: Start containers
         run: |
+          for db in mongo postgres; do
+            for i in $(seq 1 30); do
+              [ "$(docker inspect -f '{{.State.Health.Status}}' "$db")" = healthy ] && break
+              [ "$i" = 30 ] && { echo "$db did not become healthy" >&2; docker logs "$db"; exit 1; }
+              sleep 2
+            done
+          done
           docker run -d --name api --network host \
             -e DB_URL=mongodb://127.0.0.1:27017/ci \
             -e DATABASE_URL=postgres://ci:ci@127.0.0.1:5432/ci \
@@ -161,10 +215,20 @@ jobs:
           echo
           test "$(curl -fsS http://127.0.0.1:5050/api/posts | jq .total)" -ge 1
 
-          chunks=$(docker exec "${{ job.services.mongo.id }}" \
-            mongosh ci --quiet --eval 'db.post_chunks.countDocuments()')
+          # Indexing is a background job now (src/modules/posts/indexQueue.ts): the write is
+          # answered before the chunks exist, so wait for them instead of looking once.
+          for _ in $(seq 1 30); do
+            chunks=$(docker exec mongo mongosh ci --quiet --eval 'db.post_chunks.countDocuments()')
+            [ "$chunks" -ge 1 ] && break
+            sleep 2
+          done
           echo "post_chunks: $chunks"
           test "$chunks" -ge 1
+
+          # And the job it came from finished, rather than being stuck or still retrying.
+          jobs_left=$(docker exec mongo mongosh ci --quiet --eval 'db.index_jobs.countDocuments()')
+          echo "index_jobs left: $jobs_left"
+          test "$jobs_left" -eq 0
 
       - name: Smoke test the web container
         run: |
@@ -182,3 +246,5 @@ jobs:
         run: |
           echo "::group::api"; docker logs api || true; echo "::endgroup::"
           echo "::group::web"; docker logs web || true; echo "::endgroup::"
+          echo "::group::mongo"; docker logs mongo 2>&1 | tail -50 || true; echo "::endgroup::"
+          echo "::group::postgres"; docker logs postgres 2>&1 | tail -50 || true; echo "::endgroup::"

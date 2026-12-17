@@ -216,7 +216,8 @@ docker compose up --build     # http://localhost:8080
 
 1. **API tests**: `npm ci` and the offline `node:test` suites on the Node version from `.nvmrc`.
 2. **Client build**: `vite build`, the bundle is kept as the `client-dist` artifact.
-3. **Docker images + smoke test**: both images are built with Buildx (layer cache in GitHub Actions), then started against a MongoDB service container. The job waits for `/api/health`, creates a post (which runs the embedding model inside the image), checks that its chunks were written, and checks that Caddy serves the app, falls back to `index.html` for client routes and proxies `/api`.
+3. **Browser tests**: Playwright drives Chromium through sign-up, writing a post, a second account's permissions and a saved chat, against the real API and a MongoDB service container. The AI endpoints are stubbed in the browser, so the job spends no quota and does not depend on a model. A failed run uploads `playwright-report`.
+4. **Docker images + smoke test**: both images are built with Buildx (layer cache in GitHub Actions), then started against a MongoDB service container. The job waits for `/api/health`, creates a post (which runs the embedding model inside the image), checks that its chunks were written, and checks that Caddy serves the app, falls back to `index.html` for client routes and proxies `/api`.
 
 The workflow token is read-only, and a new push to a pull request cancels its previous run. The Docker job runs on an arm64 runner, the same architecture as the server.
 
@@ -333,6 +334,8 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `npm start` | Start the server (`node src/index.ts`) |
 | `npm run typecheck` | Type-check the project with `tsc --noEmit` |
 | `npm test` | Offline tests (`node --test`): no network, no MongoDB, no API key (PostgreSQL runs in memory) |
+| `npm run e2e` | Browser tests (Playwright): sign-up, writing a post, another user's permissions, a saved chat. Needs a local MongoDB; the AI endpoints are stubbed in the browser, so no quota is spent (`e2e/README.md`) |
+| `npm run e2e:install` | Once: download the Chromium build Playwright drives |
 | `npm run posts:backfill-dates` | Once: gives posts from before `createdAt`/`updatedAt` both dates from their ObjectId; only posts without `createdAt`, so it is safe to repeat. Writes to the database in `DB_URL` |
 | `npm run db:generate` | Generate a SQL migration from `src/modules/auth/db/schema.ts` (drizzle-kit) |
 | `npm run auth:make-admin -- <email>` | Give a registered user the admin role (`--revoke` takes it back) |
@@ -463,7 +466,7 @@ flowchart LR
   RV -->|confirmed issues| FE
 ```
 
-The feature was built by a small team of agents, each with a written role. An analyst wrote the requirements, the API contract and the architecture (`docs/ai/`). A backend agent implemented the API, the RAG pipeline and the LangGraph agent. A frontend agent built the React client. A tester wrote the offline tests against the acceptance criteria in `REQUIREMENTS.md`. A reviewer checked the changes, the backend and frontend agents fixed the confirmed issues, and the tester re-ran the suite. A final human-guided pass added tests on the raw Claude request bodies and fixed what they caught. The role definitions live in `.claude/agents/`, so the same team can be reused for the next feature. Verified technical facts and hard constraints (model rules for Opus 5.5, package versions, the Atlas dimension rule) are recorded in `docs/ai/TECH_NOTES.md`, so each agent worked from the same facts. Later iterations (the Gemini provider, routing author questions to tools, provider error handling, saved chats) followed the same loop in one session: spec in `docs/ai/`, code, offline tests, review, then a manual check with `docs/DEMO.md`.
+The feature was built by a small team of agents, each with a written role. An analyst wrote the requirements, the API contract and the architecture (`docs/ai/`). A backend agent implemented the API, the RAG pipeline and the LangGraph agent. A frontend agent built the React client. A tester wrote the offline tests against the acceptance criteria in `REQUIREMENTS.md`. A reviewer checked the changes, the backend and frontend agents fixed the confirmed issues, and the tester re-ran the suite. A final human-guided pass added tests on the raw Claude request bodies and fixed what they caught. The role definitions live in `.claude/agents/`, and what they all read before writing anything - the loop and its gates, the code style, a guide per side and the review checklist - lives in `docs/agents/`, so the same team can be reused for the next feature and its output keeps reading like one author. Verified technical facts and hard constraints (model rules for Opus 5.5, package versions, the Atlas dimension rule) are recorded in `docs/ai/TECH_NOTES.md`, so each agent worked from the same facts. Later iterations (the Gemini provider, routing author questions to tools, provider error handling, saved chats) followed the same loop in one session: spec in `docs/ai/`, code, offline tests, review, then a manual check with `docs/DEMO.md`.
 
 ## Notes
 

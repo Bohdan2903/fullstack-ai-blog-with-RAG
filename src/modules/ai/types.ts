@@ -123,6 +123,8 @@ export interface ThreadsRepo {
   list(userId: string, limit?: number): Promise<ThreadSummary[]>;
   get(userId: string, threadId: string): Promise<Thread | null>;
   delete(userId: string, threadId: string): Promise<boolean>;
+  // Every chat of one user, for deleting their account. Returns how many were removed.
+  deleteByUser(userId: string): Promise<number>;
   // All saved chats of all users (admin page).
   count(): Promise<number>;
 }

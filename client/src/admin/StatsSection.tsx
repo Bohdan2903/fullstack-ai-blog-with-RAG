@@ -18,10 +18,10 @@ function cooldownText(seconds: number): string {
 
 function Card({ label, value, children }: { label: string; value: number | string; children?: ReactNode }) {
   return (
-    <div className="admin-card">
-      <span className="admin-card-label">{label}</span>
-      <strong className="admin-card-value">{value}</strong>
-      {children && <span className="meta">{children}</span>}
+    <div className="card grid content-start gap-1 p-4">
+      <span className="text-muted text-sm">{label}</span>
+      <strong className="font-serif text-3xl tabular-nums">{value}</strong>
+      {children && <span className="meta leading-relaxed">{children}</span>}
     </div>
   );
 }
@@ -34,30 +34,81 @@ function Flag({ label, on }: { label: string; on: boolean }) {
   );
 }
 
-// Plain divs as bars: the height is a share of the largest count, so the tallest bar is full height.
+function Subhead({ children }: { children: ReactNode }) {
+  return <h3 className="text-ink-soft mt-6 mb-2 font-sans text-sm font-semibold">{children}</h3>;
+}
+
+const CHART_HEIGHT = 100;
+
+// The bars are an SVG, not divs with a height in a style attribute: the production CSP is
+// `style-src 'self'` with no 'unsafe-inline' (client/Caddyfile), so an inline style is dropped by
+// the browser and every bar would come out the same size. SVG geometry is attributes, which the
+// CSP does not touch.
+// The labels stay in HTML below the chart, so the SVG can hold rectangles only and stretch to the
+// full width (preserveAspectRatio="none") without the text being stretched with it.
 function WeekChart({ days }: { days: { day: string; count: number }[] }) {
   const max = Math.max(1, ...days.map((d) => d.count));
+  const step = 10;
+  const barWidth = 6;
   return (
-    <div className="bar-chart" role="img" aria-label="AI requests per day, last 7 days">
-      {days.map((d) => (
-        <div key={d.day} className="bar-col" title={`${d.day}: ${d.count}`}>
-          <span className="bar-count">{d.count}</span>
-          <div className="bar-track">
-            <div className="bar" style={{ height: `${(d.count / max) * 100}%` }} />
+    <div className="mt-2">
+      <svg
+        viewBox={`0 0 ${days.length * step} ${CHART_HEIGHT}`}
+        preserveAspectRatio="none"
+        className="text-accent h-28 w-full"
+        role="img"
+        aria-label="AI requests per day, last 7 days"
+      >
+        {days.map((d, i) => {
+          const height = Math.round((d.count / max) * CHART_HEIGHT);
+          const x = i * step + (step - barWidth) / 2;
+          return (
+            <g key={d.day}>
+              <title>{`${d.day}: ${d.count}`}</title>
+              {/* The track makes an empty day readable instead of invisible. */}
+              <rect x={x} y={0} width={barWidth} height={CHART_HEIGHT} fill="currentColor" opacity="0.12" />
+              <rect x={x} y={CHART_HEIGHT - height} width={barWidth} height={Math.max(height, 1)} fill="currentColor" />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="mt-1.5 flex">
+        {days.map((d) => (
+          <div key={d.day} className="min-w-0 flex-1 text-center">
+            <div className="text-muted text-xs">{weekdayOf(d.day)}</div>
+            <div className="text-ink-soft text-xs tabular-nums">{d.count}</div>
           </div>
-          <span className="bar-label">{weekdayOf(d.day)}</span>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
+  );
+}
+
+// Same reason as the chart: the filled part is a rect, not a div with a width in a style.
+function UsageBar({ used, limit }: { used: number; limit: number }) {
+  const filled = Math.min(100, Math.round((used / limit) * 100));
+  return (
+    <svg
+      viewBox="0 0 100 6"
+      className="text-accent h-2.5 w-full"
+      preserveAspectRatio="none"
+      role="progressbar"
+      aria-label="AI requests used today"
+      aria-valuemin={0}
+      aria-valuemax={limit}
+      aria-valuenow={used}
+    >
+      <rect x="0" y="0" width="100" height="6" rx="3" fill="currentColor" opacity="0.15" />
+      {filled > 0 && <rect x="0" y="0" width={filled} height="6" rx="3" fill="currentColor" />}
+    </svg>
   );
 }
 
 function StatsContent({ stats }: { stats: AdminStats }) {
   const { ai } = stats;
-  const usedPct = ai.dailyLimit > 0 ? Math.min(100, (ai.usedToday / ai.dailyLimit) * 100) : 0;
   return (
     <>
-      <div className="admin-cards">
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <Card label="Users" value={stats.users.total}>
           {stats.users.verified} verified · {stats.users.admins} admin{stats.users.admins === 1 ? '' : 's'} ·{' '}
           {stats.users.google} Google · {stats.users.newLast7Days} new in 7 days
@@ -68,15 +119,15 @@ function StatsContent({ stats }: { stats: AdminStats }) {
         <Card label="Chats" value={stats.chats.total} />
       </div>
 
-      <div className="admin-two-col">
+      <div className="grid gap-x-8 sm:grid-cols-2">
         <div>
-          <h3 className="admin-subhead">Top authors</h3>
+          <Subhead>Top authors</Subhead>
           {stats.posts.topAuthors.length === 0 ? (
             <p className="empty">No posts yet.</p>
           ) : (
-            <ol className="admin-list">
+            <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm">
               {stats.posts.topAuthors.map((a, i) => (
-                <li key={`${a.name}-${i}`}>
+                <li key={`${a.name}-${i}`} className="break-words">
                   <span>{a.name}</span> <span className="meta">{a.count} posts</span>
                 </li>
               ))}
@@ -84,65 +135,60 @@ function StatsContent({ stats }: { stats: AdminStats }) {
           )}
         </div>
         <div>
-          <h3 className="admin-subhead">Features</h3>
-          <ul className="admin-list">
+          <Subhead>Features</Subhead>
+          <ul className="m-0 grid list-none gap-1.5 p-0 text-sm">
             <Flag label="Email (verification and reset)" on={stats.features.email} />
             <Flag label="Google sign-in" on={stats.features.google} />
           </ul>
         </div>
       </div>
 
-      <h3 className="admin-subhead">AI usage</h3>
-      <div className="admin-card admin-ai">
-        <p className="admin-ai-line">
-          <span className={ai.enabled ? 'flag on' : 'flag'}>{ai.enabled ? 'enabled' : 'paused'}</span>{' '}
-          <span className={ai.configured ? 'flag on' : 'flag'}>{ai.configured ? 'key configured' : 'no key'}</span>{' '}
+      <Subhead>AI usage</Subhead>
+      <div className="card grid gap-3 p-4">
+        <p className="m-0 flex flex-wrap items-center gap-2">
+          <span className={ai.enabled ? 'flag on' : 'flag'}>{ai.enabled ? 'enabled' : 'paused'}</span>
+          <span className={ai.configured ? 'flag on' : 'flag'}>{ai.configured ? 'key configured' : 'no key'}</span>
           <span className="meta">
             {ai.provider} · {ai.model}
           </span>
         </p>
 
         {ai.dailyLimit > 0 ? (
-          <>
-            <p className="meta">
+          <div className="grid gap-1.5">
+            <p className="meta m-0">
               Used today: {ai.usedToday} of {ai.dailyLimit} (UTC day)
             </p>
-            <div
-              className="progress"
-              role="progressbar"
-              aria-label="AI requests used today"
-              aria-valuemin={0}
-              aria-valuemax={ai.dailyLimit}
-              aria-valuenow={ai.usedToday}
-            >
-              <div className="progress-fill" style={{ width: `${usedPct}%` }} />
-            </div>
-          </>
+            <UsageBar used={ai.usedToday} limit={ai.dailyLimit} />
+          </div>
         ) : (
-          <p className="meta">Used today: {ai.usedToday} (no daily limit)</p>
+          <p className="meta m-0">Used today: {ai.usedToday} (no daily limit)</p>
         )}
 
         {ai.cooldownSeconds > 0 && (
-          <p className="notice admin-cooldown">
+          <p className="bg-warn-soft text-warn-ink m-0 rounded-lg px-4 py-3 text-sm">
             The provider asked us to slow down. AI requests answer 429 for another {cooldownText(ai.cooldownSeconds)}.
           </p>
         )}
 
-        <h4 className="admin-subhead">Last 7 days</h4>
-        <WeekChart days={ai.last7Days} />
+        <div>
+          <Subhead>Last 7 days</Subhead>
+          <WeekChart days={ai.last7Days} />
+        </div>
 
-        <h4 className="admin-subhead">Top users today</h4>
-        {ai.topUsersToday.length === 0 ? (
-          <p className="empty">No AI requests today.</p>
-        ) : (
-          <ol className="admin-list">
-            {ai.topUsersToday.map((u, i) => (
-              <li key={`${u.userId}-${i}`}>
-                <span>{u.name ?? 'deleted user'}</span> <span className="meta">{u.count} requests</span>
-              </li>
-            ))}
-          </ol>
-        )}
+        <div>
+          <Subhead>Top users today</Subhead>
+          {ai.topUsersToday.length === 0 ? (
+            <p className="empty">No AI requests today.</p>
+          ) : (
+            <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm">
+              {ai.topUsersToday.map((u, i) => (
+                <li key={`${u.userId}-${i}`} className="break-words">
+                  <span>{u.name ?? 'deleted user'}</span> <span className="meta">{u.count} requests</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       </div>
     </>
   );
@@ -168,8 +214,8 @@ export default function StatsSection() {
   }, [load]);
 
   return (
-    <section className="admin-section" aria-labelledby="admin-overview">
-      <div className="page-head">
+    <section className="mt-10" aria-labelledby="admin-overview">
+      <div className="flex items-center justify-between gap-4">
         <h2 id="admin-overview">Overview</h2>
         <button type="button" className="button secondary small" onClick={() => void load()} disabled={loading}>
           {loading ? 'Refreshing…' : 'Refresh'}

@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from './schema.ts';
 
@@ -6,7 +8,9 @@ import * as schema from './schema.ts';
 // WebAssembly that runs in-process. Both give the same query API, typed once here.
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-export const MIGRATIONS_DIR = new URL('./migrations/', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows the latter gives "/C:/…", a path fs cannot open,
+// so the migrations were found on Linux (and in CI) but not on a Windows machine.
+export const MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url));
 
 export interface DbHandle {
   db: Database;
@@ -31,6 +35,10 @@ export async function connectPglite(dataDir?: string): Promise<DbHandle> {
   const { PGlite } = await import('@electric-sql/pglite');
   const { drizzle } = await import('drizzle-orm/pglite');
   const { migrate } = await import('drizzle-orm/pglite/migrator');
+  // PGlite does not create missing parent directories, and the default is ".data/pglite": on a
+  // fresh clone - and in the browser-test job - the whole path is missing and the first query
+  // fails with ENOENT instead of a clear error.
+  if (dataDir) mkdirSync(dataDir, { recursive: true });
   const client = new PGlite(dataDir);
   const db = drizzle(client, { schema });
   await migrate(db, { migrationsFolder: MIGRATIONS_DIR });

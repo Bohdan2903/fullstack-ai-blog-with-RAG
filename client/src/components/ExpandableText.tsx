@@ -21,12 +21,12 @@ export default function ExpandableText({ text, limit = 280, className = '' }: Ex
   }
 
   return (
-    <div className={`expandable ${className}`}>
+    <div className={className}>
       <p id={id} className="expandable-text">{shown}</p>
       {long && (
         <button
           type="button"
-          className="link-button"
+          className="link-button mt-1"
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded((v) => !v)}

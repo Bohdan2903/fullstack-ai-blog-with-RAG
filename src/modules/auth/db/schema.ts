@@ -52,9 +52,10 @@ export const refreshTokens = pgTable(
   ],
 );
 
-// Single-use links sent by mail: verify the email (24 hours) or reset the password (1 hour). Only
-// a SHA-256 hash of the token is stored; using a token deletes its row.
-export const EMAIL_TOKEN_PURPOSES = ['verify', 'reset'] as const;
+// Single-use links sent by mail: verify the email (24 hours), reset the password (1 hour) or
+// confirm deleting the account (15 minutes). Only a SHA-256 hash of the token is stored; using a
+// token deletes its row. Lifetimes live in accountMail.service.ts.
+export const EMAIL_TOKEN_PURPOSES = ['verify', 'reset', 'delete'] as const;
 export type EmailTokenPurpose = (typeof EMAIL_TOKEN_PURPOSES)[number];
 
 export const emailTokens = pgTable(
@@ -72,7 +73,7 @@ export const emailTokens = pgTable(
   (t) => [
     uniqueIndex('email_tokens_hash_unique').on(t.tokenHash),
     index('email_tokens_user_idx').on(t.userId, t.purpose),
-    check('email_tokens_purpose_check', sql`${t.purpose} in ('verify', 'reset')`),
+    check('email_tokens_purpose_check', sql`${t.purpose} in ('verify', 'reset', 'delete')`),
   ],
 );
 

@@ -89,16 +89,20 @@ function AskWorkspace() {
   }
 
   return (
-    <section className="ask with-sidebar">
-      <aside className="threads">
-        <button type="button" className="button" onClick={newChat}>
+    <section className="grid items-start gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
+      <aside className="threads md:sticky md:top-20 flex flex-col gap-3">
+        <button type="button" className="button w-full" onClick={newChat}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
           New chat
         </button>
         <ThreadList threads={threads} activeId={threadId} onDelete={remove} />
         <ErrorBox error={listError} />
       </aside>
-      <div className="ask-main">
+      <div className="min-w-0">
         <h1>Ask the blog</h1>
+        <p className="meta mt-1 mb-5">The answer is written from the posts, and cites the ones it used.</p>
         <ChatLoader key={threadId} threadId={threadId} isSaved={Boolean(routeId)} onTurnSaved={onTurnSaved} />
       </div>
     </section>
@@ -112,14 +116,14 @@ interface ThreadListProps {
 }
 
 function ThreadList({ threads, activeId, onDelete }: ThreadListProps) {
-  if (threads.length === 0) return <p className="meta">No saved chats yet.</p>;
+  if (threads.length === 0) return <p className="meta px-1">No saved chats yet.</p>;
   return (
     <ul className="thread-list">
       {threads.map((t) => (
         <li key={t.threadId} className={t.threadId === activeId ? 'active' : ''}>
           <Link to={`/ask/${t.threadId}`} title={t.title}>
             <span className="thread-title">{t.title}</span>
-            <span className="meta">
+            <span className="meta truncate text-xs">
               {new Date(t.updatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} ·{' '}
               {t.turnCount} {t.turnCount === 1 ? 'question' : 'questions'}
             </span>
@@ -230,22 +234,25 @@ function ChatSession({ threadId, initialMessages, onTurnSaved }: ChatSessionProp
 
   return (
     <>
-      <div className="chat">
+      <div className="card chat grid max-h-[62vh] min-h-72 gap-4 overflow-y-auto p-5">
         {messages.length === 0 && (
-          <p className="empty">Ask a question about the blog. The answer cites the posts it came from.</p>
+          <p className="empty self-center text-center">
+            Ask a question about the blog.<br />The answer cites the posts it came from.
+          </p>
         )}
         {messages.map((m) => (
           <Message key={m.id} message={m} />
         ))}
         {busy && <StepList steps={steps} />}
-        {status === 'submitted' && <p className="status">Thinking…</p>}
+        {status === 'submitted' && <p className="status py-0">Thinking…</p>}
       </div>
 
       <ErrorBox error={error} />
 
-      <form className="chat-input" onSubmit={onSubmit}>
+      <form className="chat-input mt-3 flex items-end gap-2" onSubmit={onSubmit}>
         <textarea
           rows={2}
+          className="flex-1 resize-y"
           placeholder="Ask about the posts…"
           maxLength={1000}
           value={input}
@@ -281,9 +288,9 @@ function StepList({ steps }: { steps: ProgressStep[] }) {
   const byNode = new Map<string, ProgressStep>();
   steps.forEach((s) => byNode.set(s.node, s));
   return (
-    <ul className="steps">
+    <ul className="text-muted m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs">
       {[...byNode.values()].map((s) => (
-        <li key={s.node} className={s.status}>
+        <li key={s.node} className={s.status === 'running' ? 'text-accent' : undefined}>
           {s.status === 'running' ? '…' : '✓'} {STEP_LABELS[s.node] || s.node}
         </li>
       ))}
@@ -380,11 +387,11 @@ function Sources({ sources, cited }: SourcesProps) {
     </>
   );
   return (
-    <div className="sources">
+    <div className="sources border-line/70 mt-1 border-t pt-2 text-sm">
       {used.length > 0 && (
         <>
-          <div className="meta">Sources</div>
-          <ul className="cited">
+          <div className="meta mb-1">Sources</div>
+          <ul className="cited m-0 list-none space-y-1 p-0">
             {used.map((s) => (
               <li key={s.postId}>
                 <span className="cite-n">[{s.n}]</span> {link(s)}
@@ -394,11 +401,11 @@ function Sources({ sources, cited }: SourcesProps) {
         </>
       )}
       {other.length > 0 && (
-        <details className="retrieved">
-          <summary className="meta">
+        <details className="retrieved mt-2">
+          <summary className="meta cursor-pointer">
             {used.length > 0 ? 'Also retrieved' : 'Retrieved'} ({other.length})
           </summary>
-          <ul>
+          <ul className="m-0 mt-1 list-none space-y-1 p-0 opacity-75">
             {other.map((s) => (
               <li key={s.postId}>
                 <span className="cite-n">[{s.n}]</span> {link(s)}

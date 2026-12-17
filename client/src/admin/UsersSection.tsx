@@ -24,13 +24,13 @@ function joinedOf(createdAt: string): string {
 function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
   if (pages <= 1) return null;
   return (
-    <nav className="pagination" aria-label="User pages">
+    <nav className="mt-6 flex flex-wrap items-center justify-center gap-1.5" aria-label="User pages">
       <button type="button" className="pager-btn" disabled={page <= 1} onClick={() => onPage(page - 1)}>
         ‹ Prev
       </button>
       {pageWindow(page, pages).map((p) =>
         typeof p === 'string' ? (
-          <span key={p} className="gap" aria-hidden="true">…</span>
+          <span key={p} className="text-muted px-1" aria-hidden="true">…</span>
         ) : (
           <button
             key={p}
@@ -120,13 +120,13 @@ export default function UsersSection() {
   const items = result?.items ?? [];
 
   return (
-    <section className="admin-section" aria-labelledby="admin-users">
-      <div className="page-head">
+    <section className="mt-10" aria-labelledby="admin-users">
+      <div className="flex items-center justify-between gap-4">
         <h2 id="admin-users">Users</h2>
         {result && <span className="meta">{result.total} {result.total === 1 ? 'user' : 'users'}</span>}
       </div>
 
-      <div className="admin-search">
+      <div className="field mt-4 max-w-md">
         <label htmlFor="admin-user-search">Search by email or name</label>
         <input
           id="admin-user-search"
@@ -153,7 +153,7 @@ export default function UsersSection() {
       )}
 
       {items.length > 0 && (
-        <div className="table-scroll">
+        <div className="card mt-4 overflow-x-auto">
           <table className="admin-table">
             <thead>
               <tr>
@@ -172,14 +172,14 @@ export default function UsersSection() {
                 const isAdmin = u.role === 'admin';
                 return (
                   <tr key={u.id}>
-                    <td className="cell-email">{u.email}</td>
+                    <td className="min-w-48 break-words">{u.email}</td>
                     <td>{u.name}</td>
                     <td>
                       <span className={isAdmin ? 'badge' : 'meta'}>{u.role}</span>
                     </td>
                     <td>{u.emailVerified ? 'Yes' : 'No'}</td>
                     <td>{signInOf(u)}</td>
-                    <td className="cell-nowrap">{joinedOf(u.createdAt)}</td>
+                    <td className="whitespace-nowrap">{joinedOf(u.createdAt)}</td>
                     <td>
                       <span title={isSelf ? 'You cannot change your own role' : undefined}>
                         <button

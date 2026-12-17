@@ -14,6 +14,10 @@ const windowOf = (windowMs: number, now = Date.now()) => {
   return { start, resetAt: start + windowMs };
 };
 
+// When the window a hit lands in ends. Every store agrees on this, so a caller can work it out
+// without having counted anything (rateLimit.ts uses it for Retry-After).
+export const windowResetAt = (windowMs: number, now = Date.now()): number => windowOf(windowMs, now).resetAt;
+
 export class MemoryCounterStore implements CounterStore {
   private counts = new Map<string, { count: number; resetAt: number }>();
 

@@ -97,31 +97,47 @@ export default function PostPage() {
 
   return (
     <article className="post-page">
-      <p><Link to="/">← All posts</Link></p>
-      <h1>{post.title}</h1>
-      <p className="meta">by {post.author}</p>
-      <TagList tags={post.tags} />
-      {post.picture && <img className="hero" src={imageUrl(post.picture) ?? undefined} alt="" />}
-      <div className="content">{post.content}</div>
+      {/* Not .meta: the browser test reads the author from the first .meta inside .post-page. */}
+      <Link to="/" className="text-muted text-sm no-underline hover:underline">← All posts</Link>
 
-      {mayEdit && (
-        <div className="row">
-          <Link className="button secondary" to={`/posts/${id}/edit`}>Edit</Link>
-          <button type="button" className="link-danger" disabled={deleting} onClick={handleDelete}>
-            {deleting ? 'Deleting…' : 'Delete'}
-          </button>
+      <header className="mt-4">
+        <h1>{post.title}</h1>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="meta">by {post.author}</p>
+          {mayEdit && (
+            <span className="ml-auto flex items-center gap-3">
+              <Link className="button secondary small" to={`/posts/${id}/edit`}>Edit</Link>
+              <button type="button" className="link-danger" disabled={deleting} onClick={handleDelete}>
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </span>
+          )}
         </div>
+        <div className="mt-3">
+          <TagList tags={post.tags} />
+        </div>
+      </header>
+
+      {post.picture && (
+        <img
+          className="border-line mt-6 max-h-96 w-full rounded-xl border object-cover"
+          src={imageUrl(post.picture) ?? undefined}
+          alt=""
+        />
       )}
 
-      <section className="ai-panel">
+      {/* Wider measure than the sidebar text, but still short enough lines to read comfortably. */}
+      <div className="content mt-6 text-[1.0625rem]">{post.content}</div>
+
+      <section className="border-line mt-10 border-t pt-6">
         <h2>AI actions</h2>
         {!user && (
-          <p className="meta">
+          <p className="meta mt-2">
             <Link to="/login" state={{ from: `/posts/${id}` }}>Log in</Link> to summarize this post or suggest tags.
           </p>
         )}
         {user && (
-          <div className="row">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="button secondary" disabled={summary.loading} onClick={runSummary}>
               {summary.loading ? 'Summarizing…' : 'Summarize'}
             </button>
@@ -131,20 +147,24 @@ export default function PostPage() {
           </div>
         )}
 
-        {summary.error && <ErrorBox error={summary.error} />}
-        {summary.result && <p className="summary">{summary.result.summary}</p>}
+        <ErrorBox error={summary.error} />
+        {summary.result && (
+          <p className="bg-sunken text-ink-soft border-line mt-4 rounded-lg border px-4 py-3 text-sm leading-relaxed">
+            {summary.result.summary}
+          </p>
+        )}
 
-        {tags.error && <ErrorBox error={tags.error} />}
+        <ErrorBox error={tags.error} />
         {tags.result && (
-          <div>
+          <div className="mt-4">
             <p className="meta">Suggested tags:</p>
-            <ul className="tags">
+            <ul className="tags mt-2">
               {tags.result.tags.map((t) => <li key={t} className="tag">#{t}</li>)}
             </ul>
             {mayEdit && (
               <button
                 type="button"
-                className="button secondary small"
+                className="button secondary small mt-3"
                 disabled={savingTags}
                 onClick={() => {
                   if (tags.result) void saveSuggestedTags(tags.result.tags);
@@ -153,7 +173,7 @@ export default function PostPage() {
                 {savingTags ? 'Saving…' : 'Add to post'}
               </button>
             )}
-            {saveTagsError && <ErrorBox error={saveTagsError} />}
+            <ErrorBox error={saveTagsError} />
           </div>
         )}
       </section>

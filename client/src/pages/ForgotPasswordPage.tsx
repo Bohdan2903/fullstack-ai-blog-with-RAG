@@ -38,8 +38,8 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <section className="narrow">
-      <h1>Forgot password</h1>
+    <section className="narrow py-4">
+      <h1 className="text-center">Forgot password</h1>
       {sent ? (
         <>
           <div className="notice" role="status">{sent}</div>
@@ -48,10 +48,10 @@ export default function ForgotPasswordPage() {
       ) : (
         <>
           <ErrorBox error={error} />
-          <form className="form" onSubmit={onSubmit} noValidate>
+          <form className="form card mt-6 p-6" onSubmit={onSubmit} noValidate>
             <p className="meta">Enter the email of your account and we will send you a link to choose a new password.</p>
             <Field label="Email" name="email" type="email" autoComplete="email" value={email} onChange={setEmail} error={fieldErrors.email} />
-            <div className="row">
+            <div className="flex flex-wrap items-center gap-4">
               <button type="submit" className="button" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
               <Link to="/login">Back to log in</Link>
             </div>

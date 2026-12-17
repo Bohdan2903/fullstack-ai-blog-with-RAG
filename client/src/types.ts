@@ -47,22 +47,8 @@ export interface Source {
   author: string;
 }
 
-// GET /api/ai/search
-export interface SearchHit extends Source {
-  score: number;
-  snippet: string;
-}
-
-export interface SearchResponse {
-  query: string;
-  hits: SearchHit[];
-}
-
-// POST /api/ai/ask (non-streaming)
-export interface AskResponse {
-  answer: string;
-  sources: Source[];
-}
+// GET /api/ai/search and POST /api/ai/ask have no types here: the client uses neither. Their
+// shapes are in docs/ai/API_CONTRACT.md, and come back here when a screen needs them.
 
 // POST /api/ai/posts/:id/summary
 export interface SummaryResponse {
@@ -132,11 +118,6 @@ export interface AuthResult {
 export interface ValidationIssue {
   field: string;
   message: string;
-}
-
-// 400 { message: "Invalid request body", errors: [{ field, message }] }
-export interface ValidationErrorBody extends ErrorBody {
-  errors: ValidationIssue[];
 }
 
 // Admin (API_CONTRACT 0.2). Every /api/admin route needs the admin role.

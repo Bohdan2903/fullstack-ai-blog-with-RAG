@@ -24,7 +24,7 @@ import { connectPglite, type DbHandle } from '../src/modules/auth/db/client.ts';
 import { setDb } from '../src/modules/auth/db/index.ts';
 import { emailTokens, oauthAccounts, refreshTokens, users } from '../src/modules/auth/db/schema.ts';
 import { MemoryMailer, setMailer } from '../src/shared/mail/mailer.ts';
-import { drainIndexing } from '../src/modules/posts/indexQueue.ts';
+import { drainIndexing, resetIndexJobs } from '../src/modules/posts/indexQueue.ts';
 import { resetMailCap } from '../src/modules/auth/accountMail.service.ts';
 import { resetUsageGuards } from '../src/modules/ai/usageGuard.ts';
 import type { EmbeddingsLike } from '../src/modules/ai/types.ts';
@@ -46,6 +46,7 @@ const AI_ENV_KEYS = [
   'AI_CHUNK_SIZE',
   'AI_CHUNK_OVERLAP',
   'AI_HISTORY_TURNS',
+  'AI_INDEX_RETRY_MS',
   'AI_RATE_LIMIT_PER_MINUTE',
   'AI_ENABLED',
   'AI_DAILY_LIMIT',
@@ -92,6 +93,8 @@ export function baseEnv(overrides: EnvValues = {}): () => void {
     ANTHROPIC_API_KEY: 'test-key',
     JWT_SECRET: TEST_JWT_SECRET,
     BCRYPT_COST: 4,
+    // A failed index job is retried at once, so a retry does not slow the suite down.
+    AI_INDEX_RETRY_MS: 1,
     ...overrides,
   });
 }
@@ -382,6 +385,8 @@ export interface TestApp {
 // Chat transcripts and usage default to in-memory repos, so no test touches MongoDB by accident.
 export async function startApp(deps: Partial<AiDeps> = {}): Promise<TestApp> {
   setAiDeps({ threads: new MemoryThreadsRepo(), usage: new MemoryUsageRepo(), ...deps });
+  // A job left over from an earlier case would run against this app's indexer.
+  resetIndexJobs();
   resetRateLimits();
   resetUsageGuards();
   const mailer = new MemoryMailer();
