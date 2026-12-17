@@ -49,11 +49,9 @@ authRouter.post('/reset-password', authRateLimit, validateBody(resetPasswordSche
 // may be reading the mail in another browser - and it is a POST, because mail scanners open links
 // on their own and a GET would delete the account for them.
 //
-// CodeQL's "Missing rate limiting" reports both of these. It recognises rate limiting only from a
-// handful of known packages, and this project's limiter is its own (shared/http/rateLimit.ts), so
-// the query cannot see it whatever shape the middleware takes - it flagged the line below, then
-// its own suggested rewrite. Do not "fix" it by adding the limiter a second time through
-// router.use: createRateLimit counts every call, so mounting it twice halves the real limit.
+// Both carry authRateLimit inline, like every other route here. Do not also mount it with
+// router.use for these paths, as a CodeQL suggestion once proposed: createRateLimit counts every
+// call, so applying it twice halves the real limit (measured: 10 became 5).
 authRouter.post('/request-account-deletion', authRateLimit, requireAuth, AuthController.requestAccountDeletion);
 authRouter.post(
   '/confirm-account-deletion',
