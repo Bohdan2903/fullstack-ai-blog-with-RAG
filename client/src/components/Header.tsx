@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import ThemeToggle from './ThemeToggle';
+import UserMenu from './UserMenu';
 
 // Links for logged-in users only: "New post" and "Ask the blog" (the routes are guarded too).
 
@@ -38,21 +39,10 @@ export default function Header() {
           {user?.role === 'admin' && <NavLink to="/admin" className={navLinkClass}>Admin</NavLink>}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <ThemeToggle />
           {user ? (
-            <>
-              <NavLink
-                to="/account"
-                className="user-name text-ink hover:text-accent hidden max-w-32 truncate text-sm font-medium no-underline sm:inline"
-              >
-                {user.name}
-              </NavLink>
-              {user.role === 'admin' && <span className="badge hidden sm:inline">admin</span>}
-              <button type="button" className="link-button ml-1" onClick={() => void logout()}>
-                Log out
-              </button>
-            </>
+            <UserMenu user={user} onLogout={() => void logout()} />
           ) : (
             <>
               <NavLink to="/login" state={authState} className="text-muted hover:text-ink px-2 text-sm no-underline">
