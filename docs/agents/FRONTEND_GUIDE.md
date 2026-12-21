@@ -66,7 +66,11 @@ as a security measure, and never skip the server-side rule because the UI hides 
 - Transient progress arrives as `data-step` parts through `onData` and is not stored in the
   messages; sources arrive as a `data-sources` part and are rendered with their citation numbers.
 - The transport's `fetch` is `checkedFetch`, which surfaces the server's `{ message }` instead of a
-  bare status code.
+  bare status code. `prepareSendMessagesRequest` sends only the new message: the server keeps the
+  history, and an earlier voice recording would otherwise be uploaded again with every question.
+- Voice messages are recorded by `useVoiceRecorder.ts` and sent as a `file` part plus a
+  `data-voice` part with the duration. What the model heard arrives as a `data-transcript` part of
+  the answer; a saved chat has the transcript as the message text and no audio.
 
 ## Styling
 
