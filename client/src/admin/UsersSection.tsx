@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, toError } from '../api';
 import { ErrorBox, Loading } from '../components/Status';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { pageWindow } from '../pagination';
 import { useAuth } from '../auth/useAuth';
 import { listAdminUsers, setUserRole } from './adminApi';
@@ -63,6 +64,8 @@ export default function UsersSection() {
   const [reloadKey, setReloadKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<Error | null>(null);
+  // The user whose role change waits for the admin to confirm it in the dialog.
+  const [confirming, setConfirming] = useState<AdminUser | null>(null);
 
   // Debounced search: after a pause the query is sent, and the list starts again at page 1.
   // Only a real change of the query resets the page (not the first run, not a trailing space).
@@ -97,9 +100,9 @@ export default function UsersSection() {
     };
   }, [page, q, reloadKey]);
 
+  // Runs after the dialog's confirmation; the dialog stays open, showing "Saving…", until it is done.
   async function changeRole(u: AdminUser) {
     const role: Role = u.role === 'admin' ? 'user' : 'admin';
-    if (role === 'user' && !window.confirm(`Remove admin rights from ${u.email}? Their sessions will end.`)) return;
     setBusyId(u.id);
     setActionError(null);
     try {
@@ -114,8 +117,11 @@ export default function UsersSection() {
       if (err instanceof ApiError && err.status === 404) setReloadKey((k) => k + 1);
     } finally {
       setBusyId(null);
+      setConfirming(null);
     }
   }
+
+  const granting = confirming?.role !== 'admin';
 
   const items = result?.items ?? [];
 
@@ -186,7 +192,7 @@ export default function UsersSection() {
                           type="button"
                           className={isAdmin ? 'link-danger' : 'link-button'}
                           disabled={isSelf || busyId === u.id}
-                          onClick={() => void changeRole(u)}
+                          onClick={() => setConfirming(u)}
                         >
                           {busyId === u.id ? 'Saving…' : isAdmin ? 'Remove admin' : 'Make admin'}
                         </button>
@@ -201,6 +207,31 @@ export default function UsersSection() {
       )}
 
       {result && <Pager page={result.page} pages={result.pages} onPage={setPage} />}
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={granting ? 'Make this user an admin?' : 'Remove admin rights?'}
+        confirmLabel={granting ? 'Make admin' : 'Remove admin'}
+        tone={granting ? 'default' : 'danger'}
+        busy={confirming !== null && busyId === confirming.id}
+        onConfirm={() => {
+          if (confirming) void changeRole(confirming);
+        }}
+        onCancel={() => setConfirming(null)}
+      >
+        {confirming && granting && (
+          <p className="m-0">
+            <strong className="text-ink">{confirming.name}</strong> ({confirming.email}) will be able to edit and delete
+            any post, see every user and change their roles, including yours.
+          </p>
+        )}
+        {confirming && !granting && (
+          <p className="m-0">
+            <strong className="text-ink">{confirming.name}</strong> ({confirming.email}) becomes a regular user. Their
+            sessions end at once, so they sign in again.
+          </p>
+        )}
+      </ConfirmDialog>
     </section>
   );
 }

@@ -48,7 +48,7 @@ The screens are rendered by `npm run docs:screens` (`scripts/readme-screens.ts`)
 - Account deletion in two steps: a request mails a 15-minute link, and the page it opens confirms with a `POST` (a mail scanner opening the link deletes nothing). Chats and agent memory go, posts stay as "Deleted user" and are re-indexed, the PostgreSQL row goes last; every step is safe to repeat (`docs/DATA_OWNERSHIP.md`)
 - Request bodies validated with zod: `400` with a message per field
 - A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only. The admin role is checked against the database on every admin request, so taking it away works at once
-- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
+- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role, after confirming it in a dialog
 
 **Blog**
 - Posts CRUD with image upload (decoded and re-encoded with sharp: real images only, no EXIF/GPS, at most 2000 px; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)

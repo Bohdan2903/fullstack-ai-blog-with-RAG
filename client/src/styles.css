@@ -309,6 +309,16 @@
     white-space: pre-line;
   }
 
+  /* A modal question (components/ConfirmDialog.tsx). The browser centres a modal <dialog> and
+     draws ::backdrop behind it. */
+  .confirm-dialog {
+    @apply bg-surface text-ink border-line m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border p-0 shadow-xl;
+  }
+
+  .confirm-dialog::backdrop {
+    @apply bg-black/45;
+  }
+
   /* ---- chat ---- */
 
   .bubble {
