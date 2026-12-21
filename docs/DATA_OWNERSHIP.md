@@ -17,6 +17,7 @@ The project stores a user in one database and everything they write in another:
 | Agent memory | MongoDB, LangGraph checkpoints | thread key `<userId>:<threadId>` (`memoryKey` in `ai.service.ts`) |
 | Index jobs | MongoDB `index_jobs` | none (keyed by post id) |
 | Uploaded pictures | disk volume, or S3 | none (the post holds the file name) |
+| Voice messages | not stored: sent to the model once, then dropped | - (the transcript is the turn's question) |
 
 There is no foreign key between the two databases and there cannot be one. Nothing today removes a
 user, so the inconsistency is only latent - but a `DELETE /api/auth/me` written without these rules

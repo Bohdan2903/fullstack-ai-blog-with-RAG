@@ -18,7 +18,7 @@ const title = (question: string) => {
 
 const SourceSchema = new mongoose.Schema({ postId: String, title: String, author: String }, { _id: false });
 const TurnSchema = new mongoose.Schema(
-  { question: String, answer: String, sources: [SourceSchema], at: Date },
+  { question: String, answer: String, sources: [SourceSchema], at: Date, voiceSeconds: Number },
   { _id: false },
 );
 const ChatThreadSchema = new mongoose.Schema(
@@ -64,19 +64,20 @@ const full = (doc: ThreadDoc): Thread => ({
   title: doc.title,
   createdAt: doc.createdAt,
   updatedAt: doc.updatedAt,
-  turns: (doc.turns ?? []).map(({ question = '', answer = '', sources, at = new Date(0) }) => ({
+  turns: (doc.turns ?? []).map(({ question = '', answer = '', sources, at = new Date(0), voiceSeconds }) => ({
     question,
     answer,
     sources: (sources ?? []).map(({ postId, title: t, author }: Source) => ({ postId, title: t, author })),
     at,
+    ...(voiceSeconds ? { voiceSeconds } : {}),
   })),
 });
 
-type NewTurn = { question: string; answer: string; sources?: Source[] };
+type NewTurn = { question: string; answer: string; sources?: Source[]; voiceSeconds?: number };
 
 export class MongoThreadsRepo implements ThreadsRepo {
-  async recordTurn(userId: string, threadId: string, { question, answer, sources = [] }: NewTurn) {
-    const turn = { question, answer, sources, at: new Date() };
+  async recordTurn(userId: string, threadId: string, { question, answer, sources = [], voiceSeconds }: NewTurn) {
+    const turn = { question, answer, sources, at: new Date(), ...(voiceSeconds ? { voiceSeconds } : {}) };
     await ChatThread.updateOne(
       { _id: key(userId, threadId) },
       {
@@ -129,11 +130,11 @@ export class MemoryThreadsRepo implements ThreadsRepo {
     return new Date(Date.UTC(2026, 0, 1) + this.clock);
   }
 
-  async recordTurn(userId: string, threadId: string, { question, answer, sources = [] }: NewTurn) {
+  async recordTurn(userId: string, threadId: string, { question, answer, sources = [], voiceSeconds }: NewTurn) {
     const at = this.now();
     const id = key(userId, threadId);
     const doc = this.threads.get(id) ?? { _id: id, userId, threadId, title: title(question), createdAt: at, updatedAt: at, turns: [] };
-    doc.turns = [...doc.turns, { question, answer, sources, at }].slice(-MAX_TURNS);
+    doc.turns = [...doc.turns, { question, answer, sources, at, ...(voiceSeconds ? { voiceSeconds } : {}) }].slice(-MAX_TURNS);
     doc.updatedAt = at;
     this.threads.set(id, doc);
   }

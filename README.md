@@ -48,7 +48,7 @@ The screens are rendered by `npm run docs:screens` (`scripts/readme-screens.ts`)
 - Account deletion in two steps: a request mails a 15-minute link, and the page it opens confirms with a `POST` (a mail scanner opening the link deletes nothing). Chats and agent memory go, posts stay as "Deleted user" and are re-indexed, the PostgreSQL row goes last; every step is safe to repeat (`docs/DATA_OWNERSHIP.md`)
 - Request bodies validated with zod: `400` with a message per field
 - A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only. The admin role is checked against the database on every admin request, so taking it away works at once
-- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
+- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role, after confirming it in a dialog
 
 **Blog**
 - Posts CRUD with image upload (decoded and re-encoded with sharp: real images only, no EXIF/GPS, at most 2000 px; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
@@ -59,6 +59,7 @@ The screens are rendered by `npm run docs:screens` (`scripts/readme-screens.ts`)
 - **RAG**: every post is split into chunks, embedded locally and stored in Atlas Vector Search; the index follows every create, update and delete through a durable queue in MongoDB (a job is stored before the write returns, retried with backoff, and safe to replay)
 - **Agent** (LangGraph): rewrite the question → retrieve → grade → answer with citations, or use tools (posts by author, list, get post), or say the blog has no answer; memory per thread. Authors are matched by their user id, not by display name
 - **Streaming chat** in the AI SDK UI message format, with saved chats in a sidebar; each user sees only their own chats
+- **Voice messages** (Gemini): record a question with the microphone; the model hears the recording once, writes the transcript and the search query in the same call, and the agent answers the transcript. The chat shows what was heard; no audio is stored
 - **Spending guards** on the routes that call a model: login required, kill switch (`AI_ENABLED`), daily limits per user and for the app counted in MongoDB, cooldown after a provider `429`, per-IP rate limit, token cap
 
 **Engineering**
@@ -139,6 +140,7 @@ Answers cite sources as `[n]`. Citations to posts the agent never read are remov
 
 - `src/modules/ai/agent/stream.ts` turns the LangGraph stream into the Vercel AI SDK UI message stream (SSE): graph steps (`data-step`), answer text, tool calls with their input and output, and the sources. The React page reads it with `useChat`.
 - **Agent memory**: LangGraph's `MongoDBSaver` checkpointer stores the full message history per `threadId` (collections `checkpoints`, `checkpoint_writes`), including thinking blocks and tool calls that the model needs to continue.
+- **Voice messages**: the browser records with `MediaRecorder` (WebM/Opus, or MP4 in Safari, 32 kbit/s, up to a minute) and sends the file as a data URL part of the message. `src/modules/ai/voice.ts` checks the format by its first bytes and the size; `transcribeVoice` (`agent/actions.ts`) sends the audio to Gemini once and gets back the transcript and a standalone search query, so the graph's rewrite step makes no call of its own. Only the transcript and the duration are saved.
 - **Saved chats**: after each finished turn the question, the answer and its sources are written to `chat_threads`. This transcript is a stable read model for the UI: the sidebar lists chats, `/ask/:threadId` reloads one, and deleting a chat removes the transcript and the agent memory together.
 
 ### 4. AI engineering techniques used
@@ -469,7 +471,7 @@ Uploaded images are served at `http://localhost:5050/<filename>`, from the local
 | Method | Endpoint | Description |
 |---|---|---|
 | POST | `/ai/ask` | Non-streaming answer with sources |
-| POST | `/ai/chat` | Streaming chat (UI message stream, SSE), needs `threadId` |
+| POST | `/ai/chat` | Streaming chat (UI message stream, SSE), needs `threadId`; the message is text or a voice recording |
 | POST | `/ai/posts/:id/summary` | Two to four sentence summary of a post |
 | POST | `/ai/posts/:id/tags` | 3 to 6 suggested tags (not saved) |
 | GET | `/ai/search?q=&limit=&authorId=` | Semantic search, no LLM, works without an API key; `authorId` narrows it to one author's posts |

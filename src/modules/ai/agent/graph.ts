@@ -50,12 +50,14 @@ const RewriteSchema = z.object({ query: z.string().min(1).max(500) });
 // blog itself (an author, a list of posts, a post by title), which the tools can answer.
 const GradeSchema = z.object({ relevant: z.boolean(), needsTools: z.boolean() });
 
-// Input for one turn. Pass it to graph.invoke or graph.stream on every call.
-export function turnInput(question: string): Update {
+// Input for one turn. Pass it to graph.invoke or graph.stream on every call. A voice turn passes
+// the search query its transcription already wrote (actions.ts, transcribeVoice), so rewrite skips
+// its model call.
+export function turnInput(question: string, { searchQuery = '' }: { searchQuery?: string } = {}): Update {
   return {
     messages: [new HumanMessage(question)],
     question,
-    searchQuery: '',
+    searchQuery,
     hits: [],
     sources: [],
     relevant: false,
@@ -139,6 +141,7 @@ export function createAgentGraph({ deps }: { deps: GraphDeps }) {
   const toolNode = new ToolNode(tools);
 
   async function rewrite(state: State): Promise<Update> {
+    if (state.searchQuery) return {};
     emit('rewrite', 'running');
     const previous = state.messages.slice(0, -1).slice(-2).map(textOf).filter(Boolean).join('\n');
     // The first message of a thread is already self-contained: search with it as is and save a

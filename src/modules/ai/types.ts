@@ -100,6 +100,8 @@ export interface Turn {
   answer: string;
   sources: Source[];
   at: Date;
+  // Set for a voice message: its duration. `question` is then the transcript; no audio is kept.
+  voiceSeconds?: number;
 }
 
 export interface ThreadSummary {
@@ -119,7 +121,11 @@ export interface Thread {
 
 // Every chat belongs to one user; a user sees only their own.
 export interface ThreadsRepo {
-  recordTurn(userId: string, threadId: string, turn: { question: string; answer: string; sources?: Source[] }): Promise<void>;
+  recordTurn(
+    userId: string,
+    threadId: string,
+    turn: { question: string; answer: string; sources?: Source[]; voiceSeconds?: number },
+  ): Promise<void>;
   list(userId: string, limit?: number): Promise<ThreadSummary[]>;
   get(userId: string, threadId: string): Promise<Thread | null>;
   delete(userId: string, threadId: string): Promise<boolean>;

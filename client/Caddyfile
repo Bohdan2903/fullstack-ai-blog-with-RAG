@@ -29,16 +29,18 @@
 
 	# Security headers on every response. The CSP fits the built app: its own scripts and styles
 	# only (Vite emits no inline code), pictures from here plus blob: for the upload preview, API
-	# calls to the same origin. "?" sets it only when the response has none, so the uploads keep
-	# the API's stricter "sandbox" CSP. HSTS is ignored by browsers on plain HTTP (local, CI).
+	# calls to the same origin, and data: audio for playing back a voice message in the chat. "?"
+	# sets it only when the response has none, so the uploads keep the API's stricter "sandbox" CSP.
+	# The microphone is allowed for this origin only: the chat records voice messages. HSTS is
+	# ignored by browsers on plain HTTP (local, CI).
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		Strict-Transport-Security "max-age=31536000"
 		X-Frame-Options DENY
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()"
 		Cross-Origin-Opener-Policy same-origin
-		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; font-src 'self'; media-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 }
