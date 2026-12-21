@@ -94,6 +94,9 @@ export function createApp({
   app.get('/api/health', healthHandler(isMongoReady, ping, postgresTimeoutMs));
   // Posts may have 100 000 characters (posts.schemas.ts): Cyrillic takes 2 bytes a character, emoji 4,
   // plus JSON escapes, so the 100 KB default would refuse long posts sent as JSON (413).
+  // A chat message may carry a voice recording: up to MAX_VOICE_BYTES (ai/voice.ts) as base64, a
+  // third larger. Parsed here first; the general parser then skips a body that is already read.
+  app.use('/api/ai/chat', express.json({ limit: '1mb' }));
   app.use(express.json({ limit: '512kb' }));
   // The refresh token cookie (/api/auth).
   app.use(cookieParser());

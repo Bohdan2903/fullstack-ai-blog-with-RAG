@@ -5,6 +5,7 @@ import HttpError from '../../shared/http/HttpError.ts';
 import { getAiDeps } from './container.ts';
 import { getConfig } from './config.ts';
 import { currentUser } from '../auth/auth.middleware.ts';
+import { parseVoice, type VoiceInput } from './voice.ts';
 
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 // Thread ids come from the client (crypto.randomUUID); letters, digits, - and _ only.
@@ -26,27 +27,37 @@ function abortOnClose(res: Response): AbortSignal {
   return controller.signal;
 }
 
-// Text of the last user message. The server uses only this; earlier turns come from thread memory.
-// The body is untrusted JSON, so every field is checked before use.
+// The last user message: its text, or the voice file it carries (voice.ts). The server uses only
+// this message; earlier turns come from thread memory. The body is untrusted JSON, so every field
+// is checked before use.
 type IncomingMessage = { role?: unknown; content?: unknown; parts?: unknown };
 type TextPart = { type: 'text'; text: string };
-const isTextPart = (p: unknown): p is TextPart =>
-  typeof p === 'object' && p !== null && (p as TextPart).type === 'text' && typeof (p as TextPart).text === 'string';
+type FilePart = { type: 'file'; url: string };
+type VoicePart = { type: 'data-voice'; data?: { seconds?: unknown } };
+const partOfType = <T>(type: string) => (p: unknown): p is T =>
+  typeof p === 'object' && p !== null && (p as { type?: unknown }).type === type;
+const isTextPart = (p: unknown): p is TextPart => partOfType<TextPart>('text')(p) && typeof p.text === 'string';
 
-function lastUserText(messages: unknown): string {
-  if (!Array.isArray(messages)) return '';
+function lastUserMessage(messages: unknown): { text: string; voice?: VoiceInput } {
+  if (!Array.isArray(messages)) return { text: '' };
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i] as IncomingMessage | null | undefined;
     if (m?.role !== 'user') continue;
-    if (typeof m.content === 'string') return m.content.trim();
+    if (typeof m.content === 'string') return { text: m.content.trim() };
     const parts: unknown[] = Array.isArray(m.parts) ? m.parts : [];
-    return parts
+    const file = parts.find(partOfType<FilePart>('file'));
+    if (file) {
+      const seconds = parts.find(partOfType<VoicePart>('data-voice'))?.data?.seconds;
+      return { text: '', voice: parseVoice(file.url, seconds) };
+    }
+    const text = parts
       .filter(isTextPart)
       .map((p) => p.text)
       .join('')
       .trim();
+    return { text };
   }
-  return '';
+  return { text: '' };
 }
 
 type IdParams = { id: string };
@@ -70,11 +81,11 @@ class AiController {
     if (typeof threadId !== 'string' || !THREAD_ID.test(threadId)) {
       throw badRequest('threadId is required: 1 to 100 letters, digits, - or _');
     }
-    const question = lastUserText(req.body?.messages);
-    if (question.length < 1 || question.length > 1000) {
-      throw badRequest('a user message with 1 to 1000 characters is required');
+    const { text: question, voice } = lastUserMessage(req.body?.messages);
+    if (!voice && (question.length < 1 || question.length > 1000)) {
+      throw badRequest('a user message with 1 to 1000 characters or a voice message is required');
     }
-    const stream = await AiService.chat(currentUser(req).id, threadId, question, { signal: abortOnClose(res) });
+    const stream = await AiService.chat(currentUser(req).id, threadId, question, { signal: abortOnClose(res), voice });
     pipeUIMessageStreamToResponse({ response: res, stream });
   }
 
