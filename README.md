@@ -7,6 +7,24 @@
 
 A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **MongoDB Atlas**, **PostgreSQL** for users) with a **React** client, extended into a small AI engineering project and deployed to **AWS** by **GitHub Actions**. Readers browse posts by tag and page; signed-in users write their own posts, and an **"Ask the blog"** agent answers questions about the posts with numbered citations.
 
+<p>
+  <img src="docs/screenshots/posts.png" alt="The posts list with tag filters" width="49%">
+  <img src="docs/screenshots/ask.png" alt="Ask the blog: an answer with numbered citations and saved chats" width="49%">
+</p>
+
+<details>
+<summary>More screens: a post, the dark theme, sign-in with Google, the admin page, mobile</summary>
+
+| | |
+|---|---|
+| ![A post with its picture and tags](docs/screenshots/post.png) | ![The posts list in the dark theme](docs/screenshots/posts-dark.png) |
+| ![Log in, with Google sign-in](docs/screenshots/login.png) | ![The admin page: users, posts, chats and AI usage](docs/screenshots/admin.png) |
+| ![The posts list on a phone](docs/screenshots/posts-mobile.png) | |
+
+</details>
+
+The screens are rendered by `npm run docs:screens` (`scripts/readme-screens.ts`): the real React client with every `/api` call answered inside the browser, from the demo posts in `docs/demo/posts.json`, a scripted chat answer and demo admin numbers. No server, model or mailbox is involved, so they can be redone after any UI change.
+
 ## Stack
 
 | Layer | Technologies |
@@ -14,9 +32,9 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 | Backend | Node.js 22 (runs TypeScript directly, no build step) · Express 5 · Mongoose · MongoDB Atlas · zod |
 | Auth | PostgreSQL (Neon) · Drizzle ORM and migrations · JWT (jose) · bcrypt · Google sign-in (OpenID Connect, PKCE) · mail via nodemailer (Gmail SMTP) · httpOnly refresh cookie · PGlite for tests and local runs |
 | AI | LangGraph.js · LangChain.js · Vercel AI SDK 7 · Claude Opus 5.5 or Gemini (`LLM_PROVIDER`) · local embeddings with Transformers.js · Atlas Vector Search |
-| Frontend | React 19 · TypeScript · Vite · React Router · AI SDK `useChat` |
-| Quality | TypeScript 7 (`strict`) · `node:test` offline tests · offline RAG eval (hit rate at k, MRR) |
-| DevOps | Docker (multi-stage, arm64) · Caddy (HTTPS) · GitHub Actions CI/CD · Terraform · AWS EC2, ECR, IAM (OIDC), SSM Parameter Store, CloudWatch |
+| Frontend | React 19 · TypeScript · Vite · Tailwind CSS v4 · React Router · AI SDK `useChat` · light and dark theme |
+| Quality | TypeScript 7 (`strict`) · `node:test` offline tests · Playwright browser tests · offline RAG eval (hit rate at k, MRR) · CodeQL · Dependabot |
+| DevOps | Docker (multi-stage, arm64) · Caddy (HTTPS, security headers) · GitHub Actions CI/CD · Terraform · AWS EC2, ECR, S3, IAM (OIDC), SSM Parameter Store, CloudWatch alarms |
 
 ## What's done
 
@@ -25,27 +43,31 @@ A full-stack blog: a **TypeScript** REST API (**Node.js 22**, **Express 5**, **M
 - Email verification and password reset by mail: single-use links (only a hash stored), the same answer for unknown emails, one mail a minute per user
 - Sign in with Google (OpenID Connect: authorization code with PKCE, `state`, `nonce`, ID token checked against Google's keys); links to an existing account only through a verified email
 - Short-lived JWT access token (15 min, memory only in the browser) and a rotating refresh token in an httpOnly, `SameSite=Strict` cookie, stored hashed in PostgreSQL; a copied token used again revokes that whole login (token families)
-- Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limit on register, login and refresh
+- Passwords hashed with bcrypt; the same `401` and the same work for a wrong password and an unknown email; per-IP rate limits on register, login and refresh, and a per-account limit on login attempts from any IPs
+- An account with an unconfirmed email works with limits instead of being blocked: 3 AI requests a day (and 30 for all such accounts together), 3 posts a day, no pictures. Confirming the email lifts them at once
+- Account deletion in two steps: a request mails a 15-minute link, and the page it opens confirms with a `POST` (a mail scanner opening the link deletes nothing). Chats and agent memory go, posts stay as "Deleted user" and are re-indexed, the PostgreSQL row goes last; every step is safe to repeat (`docs/DATA_OWNERSHIP.md`)
 - Request bodies validated with zod: `400` with a message per field
-- A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only
-- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role
+- A user edits and deletes only their own posts; an admin any post. Posts from before logins are admin-only. The admin role is checked against the database on every admin request, so taking it away works at once
+- Admin page (`/admin`, admins only): users, posts, chats and AI usage at a glance (today against the daily limit, the last 7 days, top users), and a searchable user list where an admin gives or takes the admin role, after confirming it in a dialog
 
 **Blog**
 - Posts CRUD with image upload (decoded and re-encoded with sharp: real images only, no EXIF/GPS, at most 2000 px; stored on the local disk in development and in a private S3 bucket in production, streamed by the API at the same URL)
-- Tags (up to 5 per post, filter by tag, tag counts) and pagination (`?page=&limit=&tag=`)
-- React UI: post list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags
+- Tags (up to 5 per post, filter by tag, tag counts), pagination (`?page=&limit=&tag=`), `createdAt` and `updatedAt` on every post
+- React UI (Tailwind v4): an editorial reading list with "Show more", tag filter bar, page numbers, post form, AI summary and suggested tags; a light and a dark theme (system, light or dark, applied before the first paint); works on a phone
 
 **AI**
-- **RAG**: every post is split into chunks, embedded locally and stored in Atlas Vector Search; the index follows every create, update and delete
-- **Agent** (LangGraph): rewrite the question → retrieve → grade → answer with citations, or use tools (posts by author, list, get post), or say the blog has no answer; memory per thread
+- **RAG**: every post is split into chunks, embedded locally and stored in Atlas Vector Search; the index follows every create, update and delete through a durable queue in MongoDB (a job is stored before the write returns, retried with backoff, and safe to replay)
+- **Agent** (LangGraph): rewrite the question → retrieve → grade → answer with citations, or use tools (posts by author, list, get post), or say the blog has no answer; memory per thread. Authors are matched by their user id, not by display name
 - **Streaming chat** in the AI SDK UI message format, with saved chats in a sidebar; each user sees only their own chats
+- **Voice messages** (Gemini): record a question with the microphone; the model hears the recording once, writes the transcript and the search query in the same call, and the agent answers the transcript. The chat shows what was heard; no audio is stored
 - **Spending guards** on the routes that call a model: login required, kill switch (`AI_ENABLED`), daily limits per user and for the app counted in MongoDB, cooldown after a provider `429`, per-IP rate limit, token cap
 
 **Engineering**
-- Feature modules (`src/modules/<feature>/`: routes → controller → service), shared HTTP errors and storage
+- Feature modules (`src/modules/<feature>/`: routes → controller → service), shared HTTP errors and storage; errors from every module go through one error handler
 - The whole codebase in TypeScript (API, scripts, tests, client), type-checked in CI
-- Offline tests (no external database, no LLM calls; auth runs on an in-memory PostgreSQL with the real migrations) and an offline RAG eval
-- Docker images, CI on every PR (typecheck, tests, client build, container smoke test), CD to EC2 on every merge to `master`, infrastructure as code in Terraform, secrets in SSM (never in GitHub or the images)
+- Offline tests (no external database, no LLM calls; auth runs on an in-memory PostgreSQL with the real migrations), Playwright browser tests of the main paths, and an offline RAG eval
+- Docker images, CI on every PR (typecheck, tests, client build, browser tests, container smoke test), CD to EC2 on every merge to `master` with a rollback to the last healthy version, infrastructure as code in Terraform, secrets in SSM (never in the images)
+- Security: CSP, HSTS and the other headers from Caddy; rate limits whose counters live in MongoDB, so a deploy does not reset them; CodeQL on every PR; Dependabot updates into `develop`; a security policy in `SECURITY.md`
 
 LLM: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-lite-latest`, free tier; the live demo uses it). Embeddings run locally (`Xenova/all-MiniLM-L6-v2`), so indexing and search need no API key.
 
@@ -53,18 +75,27 @@ LLM: Claude (`claude-opus-5-5`, default) or Google Gemini (`gemini-flash-lite-la
 
 ```mermaid
 flowchart LR
-  C[Client / useChat] -->|/api/posts| PC[PostController] --> PS[PostService]
-  PS --> M[(posts)]
-  PS -->|after write, errors logged| IX[ai/indexer]
+  C[React client / useChat] -->|/api/auth| AU[auth]
+  AU --> PG[(PostgreSQL: users, refresh tokens, mail tokens)]
+  AU -->|verify, reset, delete links| SMTP[Gmail SMTP]
+  AU <-->|OpenID Connect, PKCE| GO[Google]
+  C -->|/api/admin| AD[admin] --> PG
+  C -->|/api/posts| PS[posts]
+  PS --> M[(MongoDB: posts)]
+  PS -->|pictures, re-encoded by sharp| FS[(local disk or private S3)]
+  PS -->|job stored before the response| Q[(index_jobs queue)] --> IX[indexer]
   IX --> EM[local embeddings MiniLM 384d] --> VS[(post_chunks Atlas Vector Search)]
-  C -->|/api/ai/chat SSE| AC[AiController] --> AS[AiService] --> G[LangGraph agent]
+  C -->|/api/ai/chat SSE| AS[ai] --> G[LangGraph agent]
   G -->|rewrite, retrieve, grade| VS
   G -->|answer + ToolNode| LLM[LLM: Claude or Gemini]
   G -->|tools: get_post, posts_by_author, list_posts, search_posts| M
   G <-->|memory per threadId| CK[(MongoDB checkpoints)]
-  AS -->|transcript per turn| TH[(chat_threads: saved chats for the UI)]
+  AS -->|transcript per turn| TH[(chat_threads: saved chats)]
+  AS -->|daily counters| US[(ai_usage)]
   G -->|stream.ts: UI message chunks| C
 ```
+
+Users live in PostgreSQL; posts, vectors, chats and counters in MongoDB, which refer to a user by id. Who owns which data, and what happens to it when an account is deleted: `docs/DATA_OWNERSHIP.md`.
 
 Agent graph:
 
@@ -87,8 +118,8 @@ flowchart TD
 |---|---|---|
 | Chunking | Each post's content is split with `RecursiveCharacterTextSplitter`: 800 characters, overlap 100, so a fact on a chunk border is not lost. The title is prepended to every chunk before embedding, so short posts still match on their topic | `src/modules/ai/rag/chunking.ts` |
 | Embeddings | Every chunk becomes a 384-number vector with `Xenova/all-MiniLM-L6-v2`, run locally through Transformers.js: no API key, no cost, works offline in tests | `src/modules/ai/rag/embeddings.ts` |
-| Vector store | Chunks with their vectors and `postId`, `title`, `author` go to the `post_chunks` collection. **MongoDB Atlas Vector Search** keeps an ANN index on the `embedding` field (cosine similarity, 384 dimensions) with `postId` and `author` as filter fields | `src/modules/ai/rag/vectorStore.ts`, `scripts/create-index.ts` |
-| Index sync | `PostService` re-indexes a post after create and update and removes its chunks after delete. A failure is logged, never fails the CRUD response; `npm run ai:reindex` repairs drift | `src/modules/posts/posts.service.ts`, `src/modules/ai/rag/indexer.ts` |
+| Vector store | Chunks with their vectors and `postId`, `authorId`, `title`, `author` go to the `post_chunks` collection. **MongoDB Atlas Vector Search** keeps an ANN index on the `embedding` field (cosine similarity, 384 dimensions) with `postId` and `authorId` as filter fields (the id, since a display name can change or be shared) | `src/modules/ai/rag/vectorStore.ts`, `scripts/create-index.ts` |
+| Index sync | `PostService` stores an indexing job in the `index_jobs` collection before it answers a create, update or delete, so a restart cannot lose it. The job id is the post id (repeated edits collapse into one run), every run replaces the post's chunks (a replay changes nothing), failures retry with a growing delay, and jobs left running by a stopped process are picked up at start. A failure never fails the CRUD response; `npm run ai:reindex` repairs drift | `src/modules/posts/indexQueue.ts`, `src/modules/posts/indexJobStore.ts`, `src/modules/ai/rag/indexer.ts` |
 | Retrieval | The question is embedded the same way and sent as a `$vectorSearch` aggregation stage (top k by meaning, not by keywords). Chunks are grouped so each post appears once, with its best score | `src/modules/ai/rag/retriever.ts` |
 
 Why semantic search: "zero results without an error" finds a post that says "the index dimensions do not match the model", though the two share no keywords. `GET /api/ai/search` exposes this step alone, without an LLM.
@@ -109,6 +140,7 @@ Answers cite sources as `[n]`. Citations to posts the agent never read are remov
 
 - `src/modules/ai/agent/stream.ts` turns the LangGraph stream into the Vercel AI SDK UI message stream (SSE): graph steps (`data-step`), answer text, tool calls with their input and output, and the sources. The React page reads it with `useChat`.
 - **Agent memory**: LangGraph's `MongoDBSaver` checkpointer stores the full message history per `threadId` (collections `checkpoints`, `checkpoint_writes`), including thinking blocks and tool calls that the model needs to continue.
+- **Voice messages**: the browser records with `MediaRecorder` (WebM/Opus, or MP4 in Safari, 32 kbit/s, up to a minute) and sends the file as a data URL part of the message. `src/modules/ai/voice.ts` checks the format by its first bytes and the size; `transcribeVoice` (`agent/actions.ts`) sends the audio to Gemini once and gets back the transcript and a standalone search query, so the graph's rewrite step makes no call of its own. Only the transcript and the duration are saved.
 - **Saved chats**: after each finished turn the question, the answer and its sources are written to `chat_threads`. This transcript is a stable read model for the UI: the sidebar lists chats, `/ask/:threadId` reloads one, and deleting a chat removes the transcript and the agent memory together.
 
 ### 4. AI engineering techniques used
@@ -141,33 +173,40 @@ src/
   routes.ts                 # /api router: one sub-router per module (auth, posts, ai)
   config/paths.ts           # project root and the uploads folder, independent of the cwd
   shared/
-    http/                   # HttpError, the JSON error handler / 404, zod body validation, rate limit
+    http/                   # HttpError, the JSON error handler / 404, zod body validation,
+                            # rate limits (express-rate-limit) on counters in MongoDB (counterStore)
     storage/                # FileStorage interface: LocalDiskStorage, S3Storage (FILE_STORAGE=s3)
     mail/                   # Mailer interface: SMTP (nodemailer), console, memory
   modules/
-    auth/                   # auth.routes, controller, service, middleware (requireAuth),
-                            # tokens (JWT), passwords (bcrypt), schemas (zod)
-                            # accountMail.service (verify, reset), google + googleAuth.service
+    auth/                   # auth.routes, controller, service, middleware (requireAuth, requireRole),
+                            # tokens (JWT), passwords (bcrypt), schemas (zod), access (limits for
+                            # unconfirmed accounts), accountMail.service (verify, reset),
+                            # accountDeletion.service, google + googleAuth.service
       db/                   # Drizzle schema, PostgreSQL / PGlite client, SQL migrations
     admin/                  # admin.routes (requireAuth + requireRole), stats and user roles
     posts/                  # posts.routes, posts.controller, posts.service, post.model (Mongoose),
-                            # files.service (picture validation and naming, uses FileStorage)
+                            # files.service (picture validation and naming, uses FileStorage),
+                            # indexQueue + indexJobStore (durable RAG indexing jobs)
     ai/                     # ai.routes, ai.controller, ai.service, rateLimit, config, errors,
                             # container (dependency injection)
       rag/                  # chunking, embeddings, vectorStore, indexer, retriever
       agent/                # LangGraph graph, tools, prompts, models (LangChain),
                             # languageModel (AI SDK), stream (UI message stream), actions
       repos/                # postsRepo (posts for the agent's tools), threadsRepo (saved chats)
-scripts/              # create-index, reindex, eval-rag, make-admin
+scripts/              # create-index, reindex, eval-rag, make-admin, backfill-post-dates,
+                      # env-push / env-sync (production secrets), readme-screens
 eval/                 # rag-cases.json, fixtures/posts.json, results/ (git-ignored)
-client/               # React + Vite UI (separate package): posts, "Ask the blog" with saved chats
+client/               # React + Vite + Tailwind UI (separate package): posts, "Ask the blog", admin;
+                      # public/ holds the favicon, app icons and web manifest
 tests/                # offline node:test suites and fakes
-static/               # uploaded images (local disk storage)
+e2e/                  # Playwright specs and the in-browser AI stub
+static/               # uploaded images (local disk storage, git-ignored)
+docs/                 # design (ai/), data ownership, deploy runbook, agent guides, screenshots
 Dockerfile            # API image (model baked in, non-root, healthcheck)
-client/Dockerfile     # web image: Vite build served by Caddy (client/Caddyfile proxies /api)
+client/Dockerfile     # web image: Vite build served by Caddy (client/Caddyfile: /api proxy, headers)
 docker-compose.yml    # api + web + postgres on http://localhost:8080
-.github/workflows/    # ci.yml: tests, builds, smoke test; deploy.yml: ECR + EC2 rollout
-infra/                # Terraform: EC2, ECR, IAM (GitHub OIDC), SSM parameters, logs
+.github/              # workflows (ci.yml, deploy.yml), dependabot.yml
+infra/                # Terraform: EC2, ECR, S3, IAM (GitHub OIDC), SSM parameters, logs, alarms
 deploy/               # production compose file and the deploy script run on the server
 ```
 
@@ -212,14 +251,38 @@ docker compose up --build     # http://localhost:8080
 
 ### CI
 
+```mermaid
+flowchart LR
+  F[feature branch] -->|PR| DEV[develop] -->|PR| MA[master]
+  DB[Dependabot, weekly] -->|PR| DEV
+  subgraph CI[CI on every PR and push to master]
+    T[typecheck + offline tests] --> E2E[Playwright]
+    B[client build] --> E2E
+    T --> DK[arm64 images + smoke test]
+    B --> DK
+  end
+  CQ[CodeQL] -.->|alerts on the PR| DEV
+  DEV -.-> CI
+  MA --> CI -->|green on master| DEP[Deploy workflow]
+  DEP -->|OIDC| AWS[ECR + SSM + EC2]
+  DEP -->|unhealthy| RB[rollback to the last healthy tag]
+```
+
 `.github/workflows/ci.yml` runs on every pull request and push to `master`:
 
-1. **API tests**: `npm ci` and the offline `node:test` suites on the Node version from `.nvmrc`.
+1. **API tests**: `npm ci`, `tsc` and the offline `node:test` suites on the Node version from `.nvmrc`.
 2. **Client build**: `vite build`, the bundle is kept as the `client-dist` artifact.
 3. **Browser tests**: Playwright drives Chromium through sign-up, writing a post, a second account's permissions and a saved chat, against the real API and a MongoDB service container. The AI endpoints are stubbed in the browser, so the job spends no quota and does not depend on a model. A failed run uploads `playwright-report`.
-4. **Docker images + smoke test**: both images are built with Buildx (layer cache in GitHub Actions), then started against a MongoDB service container. The job waits for `/api/health`, creates a post (which runs the embedding model inside the image), checks that its chunks were written, and checks that Caddy serves the app, falls back to `index.html` for client routes and proxies `/api`.
+4. **Docker images + smoke test**: both images are built with Buildx (layer cache in GitHub Actions), then started against MongoDB and PostgreSQL containers. The job waits for `/api/health`, signs a user up, creates a post (which runs the embedding model inside the image), waits for the background indexing and checks that its chunks were written, and checks that Caddy serves the app, falls back to `index.html` for client routes and proxies `/api`.
 
 The workflow token is read-only, and a new push to a pull request cancels its previous run. The Docker job runs on an arm64 runner, the same architecture as the server.
+
+Repository checks around it:
+
+- **Branches**: work goes feature branch → `develop` → `master` through pull requests; `master` accepts no direct pushes, and every merge to it deploys.
+- **CodeQL** (GitHub's default setup) scans the TypeScript and the workflows on every PR and weekly.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly PRs into `develop` for both npm packages, the Actions and the Docker base images; minor and patch updates are grouped, majors come one by one, and `@types/node` majors wait for a Node upgrade. Security updates come as soon as an advisory appears.
+- **`SECURITY.md`**: how to report a vulnerability privately.
 
 ### Deployment (AWS)
 
@@ -238,14 +301,19 @@ flowchart LR
   A --> ATLAS[(MongoDB Atlas)]
   A --> NEON[(PostgreSQL Neon)]
   A -->|pictures, instance role| S3[(S3 private bucket)]
-  EC2 -->|awslogs| CW[(CloudWatch Logs)]
+  A -->|mail| SMTP[Gmail SMTP]
+  A -->|sign-in| GO[Google OAuth]
+  EC2 -->|awslogs| CW[(CloudWatch Logs + alarms)]
+  CW -->|SNS| MAIL[e-mail alerts]
 ```
 
 - **Infrastructure as code** (`infra/`, Terraform, S3 state with native locking): EC2 with an Elastic IP, a security group with only 80/443 open (no SSH, shell via Session Manager), ECR repositories with lifecycle rules, IAM roles, SSM parameters and a CloudWatch log group.
-- **No AWS keys in GitHub**: the deploy workflow gets short-lived credentials through OIDC. The IAM role trusts only this repository's `master` branch and may only push to the two ECR repositories and run a command on this one instance.
-- **Rollout**: after CI passes on `master`, `deploy.yml` builds arm64 images on a native arm runner, tags them with the commit SHA, pushes them to ECR, then runs `deploy/deploy.sh` on the instance through SSM. The script writes `api.env` from Parameter Store, pulls the images, starts them with `docker compose up --wait` and the workflow checks `/api/health` on the public URL.
-- **Secrets** (`DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL`, `JWT_SECRET`) are SecureString parameters. Terraform creates placeholders only, so the values never reach the state.
+- **No AWS keys in GitHub**: the deploy workflow gets short-lived credentials through OIDC. The IAM role trusts only this repository's `master` branch and may only push to the two ECR repositories and run a command on this one instance. The trust uses GitHub's immutable subject (owner and repository ids next to the names), so a re-created repository with the same name cannot deploy; after renaming the repository, update `github_repo` and `github_oidc_subject_prefix` in `infra/variables.tf` and run `terraform apply`.
+- **Rollout**: after CI passes on `master`, `deploy.yml` builds arm64 images on a native arm runner, tags them with the commit SHA, pushes them to ECR, then runs `deploy/deploy.sh` on the instance through SSM. The script writes `api.env` from Parameter Store, pulls the images, starts them with `docker compose up --wait`, checks the application's own `/api/health` (both databases) and the workflow checks it again on the public URL.
+- **Rollback**: the server remembers the last tag that passed the checks. If a new version does not come up healthy, the script pulls that tag from ECR again and starts it, and the workflow still fails, so the broken version is visible. The rollback covers the application only: a migration must stay readable by the previous image. The manual path and the limits: `docs/RUNBOOK_DEPLOY.md`.
+- **Secrets** (`DB_URL`, `GEMINI_API_KEY`, `DATABASE_URL`, `JWT_SECRET`, and the optional mail and Google keys) are SecureString parameters (plain String for the non-secret ones such as `SMTP_USER`). Terraform creates placeholders only, so the values never reach the state.
 - **HTTPS**: the domain (`domain` in `infra/variables.tf`, a free DuckDNS subdomain) points at the Elastic IP, and Caddy gets and renews a Let's Encrypt certificate itself.
+- **Security headers** from Caddy on every response: a strict Content-Security-Policy (only the site's own scripts and styles, no inline code), HSTS, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`. Uploaded pictures are served with `Content-Security-Policy: sandbox`.
 - **Cost guard**: a monthly AWS Budget with e-mail alerts; t4g.micro with `standard` CPU credits, so a CPU spike is throttled, not billed.
 - **E-mail alerts** (`infra/alarms.tf`): CloudWatch alarms to an SNS topic. The instance's status checks (AWS-side failure: automatic recovery; OS not answering: reboot), CPU above 80% for 15 minutes, 5+ API errors in 5 minutes and 3+ API starts in 15 minutes (a crash loop), the last two counted from the container logs. The address is kept out of the repository: `aws ssm put-parameter --type String --name /posts-ai/alerts/email --value '<address>'`, then `terraform apply`, then confirm the subscription mail from AWS.
 
@@ -345,6 +413,9 @@ Run `npm run ai:eval -- --llm` with each provider to compare answer quality on t
 | `npm run ai:eval -- --llm` | Also runs the agent and an LLM judge on each case (spends API quota, opt-in) |
 | `npm run ai:eval -- --live` | Same retrieval metrics against Atlas (manual) |
 | `npm run client` | Vite dev server for `client/` (proxies `/api` to the server) |
+| `npm run env:push` | `.env.prod` → GitHub secrets, then starts the Deploy workflow (`-- --dry-run` lists the keys only) |
+| `npm run docs:screens` | Redo the README screenshots in `docs/screenshots/` (needs Google Chrome and the client on port 5174: `npm --prefix client run dev -- --host 127.0.0.1 --port 5174`; no server, model or mail) |
+| `npm run client:icons` | Redraw the favicon, the app icons and `site.webmanifest` in `client/public` from the header's mark |
 
 ## API
 
@@ -366,6 +437,8 @@ Reading posts and semantic search are public. Writing posts and every route that
 | POST | `/auth/resend-verification` | A new verification mail (login, one a minute) |
 | POST | `/auth/forgot-password` | `{ email }` → `202`, the same whether or not the account exists |
 | POST | `/auth/reset-password` | `{ token, password }` → `204`, every session ends |
+| POST | `/auth/request-account-deletion` | Login: mails a 15-minute link to delete the account (`202`) |
+| POST | `/auth/confirm-account-deletion` | `{ token }` from the link → `204`: the account and its chats are deleted, every session ends, posts stay as "Deleted user" |
 | GET | `/auth/google` → `/auth/google/callback` | Google sign-in (page navigations, not fetch) |
 
 ### Admin (role `admin`; `401` without a login, `403` for other users)
@@ -385,7 +458,7 @@ Reading posts and semantic search are public. Writing posts and every route that
 | Method | Endpoint | Description |
 |---|---|---|
 | POST | `/posts` | Create a post as the logged-in user (JSON, or `multipart/form-data` with an optional `picture`: PNG, JPEG, GIF, WebP or AVIF, up to 5 MB). Optional `tags`: up to 5, an array or a comma-separated string |
-| GET | `/posts?page=&limit=&tag=` | One page of posts, newest first: `{ items, total, page, limit, pages }` (10 per page by default, at most 50); `tag` filters |
+| GET | `/posts?page=&limit=&tag=` | One page of posts, newest first: `{ items, total, page, limit, pages }` (10 per page by default, at most 50); `tag` filters. Each post has `createdAt` and `updatedAt` |
 | GET | `/posts/tags` | The most used tags with post counts |
 | GET | `/posts/:id` | Get a post by id |
 | PUT | `/posts/:id` | Update a post (owner or admin; JSON or `multipart/form-data`; without a file the picture is kept) |
@@ -398,10 +471,10 @@ Uploaded images are served at `http://localhost:5050/<filename>`, from the local
 | Method | Endpoint | Description |
 |---|---|---|
 | POST | `/ai/ask` | Non-streaming answer with sources |
-| POST | `/ai/chat` | Streaming chat (UI message stream, SSE), needs `threadId` |
+| POST | `/ai/chat` | Streaming chat (UI message stream, SSE), needs `threadId`; the message is text or a voice recording |
 | POST | `/ai/posts/:id/summary` | Two to four sentence summary of a post |
 | POST | `/ai/posts/:id/tags` | 3 to 6 suggested tags (not saved) |
-| GET | `/ai/search?q=&limit=&author=` | Semantic search, no LLM, works without an API key |
+| GET | `/ai/search?q=&limit=&authorId=` | Semantic search, no LLM, works without an API key; `authorId` narrows it to one author's posts |
 | GET | `/ai/threads` | The user's saved chats, newest first (no API key needed) |
 | GET | `/ai/threads/:id` | A saved chat as AI SDK UI messages, for `useChat({ messages })` |
 | DELETE | `/ai/threads/:id` | Delete a chat and the agent's memory of it |
@@ -445,6 +518,19 @@ curl -X POST http://localhost:5050/api/ai/posts/<post id>/tags -H "Authorization
 curl "http://localhost:5050/api/ai/search?q=vector%20index%20dimensions&limit=3"
 ```
 
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| `docs/ai/REQUIREMENTS.md`, `ARCHITECTURE.md`, `API_CONTRACT.md`, `TECH_NOTES.md` | The AI feature: requirements and acceptance criteria, design, the HTTP contract of every route, verified technical facts |
+| `docs/DATA_OWNERSHIP.md` | Which store owns which data, and the order of an account deletion |
+| `docs/RUNBOOK_DEPLOY.md` | Deploys, rollback by hand, and what the automatic rollback cannot undo |
+| `docs/IMPROVEMENT_PLAN.md` | The review checklist and what is done |
+| `docs/agents/` | The guides the agent team works from: the loop, code style, backend and frontend guides, review checklist |
+| `docs/INTERVIEW.md` | Notes for talking through the design choices |
+| `e2e/README.md` | The browser tests: what is real, what is stubbed and why |
+| `SECURITY.md` | Reporting a vulnerability |
+
 ## Demo
 
 `docs/DEMO.md` has six demo posts (`docs/demo/posts.json`) and a click-through script: questions with known answers that show retrieval, memory, tool calls, the not-found path, prompt-injection resistance and index sync.
@@ -470,6 +556,6 @@ The feature was built by a small team of agents, each with a written role. An an
 
 ## Notes
 
-- Users live in PostgreSQL; posts, vectors and chats stay in MongoDB and refer to the user's id. The access token is checked without a database read, so a role change applies at the next refresh (within 15 minutes).
+- Users live in PostgreSQL; posts, vectors and chats stay in MongoDB and refer to the user's id. The access token is checked without a database read, so a role change reaches most routes at the next refresh (within 15 minutes); the admin routes read the role from the database on every request.
 - Spending guards on the routes that call a model, cheapest first: a kill switch (`AI_ENABLED`), a cooldown after a provider `429` (no more requests to a provider that is refusing them), a per-IP rate limit, and an app-wide daily limit counted atomically in MongoDB, so it survives restarts and deploys. Each refusal is a clear JSON message with `Retry-After`; search keeps working. In production the provider is Gemini on the free tier (no billing on its Google project), and the AWS account is on the Free plan, which cannot incur charges.
 - Post content is treated as data. The agent ignores instructions found inside posts and cites only the posts it read.

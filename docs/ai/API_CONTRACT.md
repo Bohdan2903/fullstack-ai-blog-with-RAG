@@ -175,7 +175,18 @@ Request
 }
 ```
 - `threadId`: string, required, 1 to 100 letters, digits, `-` or `_` (the client uses `crypto.randomUUID()`). `400` if missing or invalid. Each finished turn is saved to `chat_threads` before the `finish` chunk.
-- `messages`: `UIMessage[]` as sent by `useChat`. The server uses only the text of the last `user` message. Earlier turns come from the thread memory, not from this array.
+- `messages`: `UIMessage[]` as sent by `useChat`. The server uses only the last `user` message (the client sends just that one). Earlier turns come from the thread memory, not from this array.
+
+A voice message replaces the text with the recording, as a `file` part with a base64 data URL, and its duration in a `data-voice` part:
+```json
+{ "id": "m2", "role": "user", "parts": [
+  { "type": "file", "mediaType": "audio/webm", "url": "data:audio/webm;codecs=opus;base64,GkXfo…" },
+  { "type": "data-voice", "data": { "seconds": 7 } }
+] }
+```
+- Formats: WebM, Ogg or MP4 audio (what `MediaRecorder` records in Chrome, Firefox and Safari), checked by their first bytes. At most 600 000 bytes decoded (`413`); the request body of this route may be up to 1 MB. `seconds` is clamped to 1 to 60 and only shown, never trusted for anything else.
+- Gemini only: with `LLM_PROVIDER=anthropic` a voice message is refused with `400`.
+- The recording goes to the model once (`transcribeVoice` in `agent/actions.ts`), which returns the transcript and a search query; the graph then runs on the transcript, and its rewrite step makes no model call. The audio is not stored anywhere: the saved turn keeps the transcript as its question and the duration as `voiceSeconds`.
 
 Response `200`
 - Headers: `Content-Type: text/event-stream`, `x-vercel-ai-ui-message-stream: v1`, `Cache-Control: no-cache`.
@@ -190,14 +201,15 @@ Chunk types the server emits (all part types are AI SDK UI message chunks):
 | `text-start`, `text-delta`, `text-end` | answer text |
 | `tool-input-start`, `tool-input-available` | a tool call with its input (`toolName`, `toolCallId`, `input`) |
 | `tool-output-available` | tool result (`toolCallId`, `output`) |
-| `data-step` (transient) | graph node status: `{ node: "rewrite" \| "retrieve" \| "grade" \| "answer" \| "not_found", status: "running" \| "done" }` |
+| `data-step` (transient) | graph node status: `{ node: "listen" \| "rewrite" \| "retrieve" \| "grade" \| "answer" \| "not_found", status: "running" \| "done" }`; `listen` only for a voice message |
+| `data-transcript` | a voice message only, before `start`: `{ text }`, what the model heard |
 | `data-sources` | `{ sources: [{ postId, title, author }] }` after the answer is complete |
 | `error` | error text, stream ends |
 | `finish` | message finished |
 
 Tool names used by the agent: `search_posts`, `get_post`, `posts_by_author`, `list_posts`. Tool output names each post's author with its user id when it has one; `posts_by_author` takes `authorId` (exactly one user) or a name (every author using it). In the UI message, tool parts are typed `tool-<name>`.
 
-Errors before the stream starts: `400` (bad body), `503` (no key). Errors after the stream starts are sent as `error` chunks with a safe text: the rate-limit or busy message above, or "The answer could not be generated.".
+Errors before the stream starts: `400` (bad body, a voice message that is not valid audio, or a voice message with Claude), `413` (a voice message over the size limit), `503` (no key). Errors after the stream starts are sent as `error` chunks with a safe text: the rate-limit or busy message above, or "The answer could not be generated.". A voice message that cannot be transcribed ends with "The voice message could not be understood. Try again, or type the question.", and one with no speech with "No speech was heard in the voice message. Try again closer to the microphone."; neither is saved.
 
 ### 2.3 `POST /api/ai/posts/:id/summary`
 
@@ -274,7 +286,7 @@ The title is the first question (up to 80 characters).
   ]
 }
 ```
-Tool calls and steps are not stored; the answer text and its sources are.
+Tool calls and steps are not stored; the answer text and its sources are. A voice turn's user message is `[{ "type": "data-voice", "data": { "seconds": 7 } }, { "type": "text", "text": "<transcript>" }]`; the recording itself is not kept.
 
 `DELETE /api/ai/threads/:id` → `204`. Deletes the transcript and the agent's memory for the thread (`checkpointer.deleteThread`).
 
@@ -347,7 +359,7 @@ Indexes
 
 ### 4.4 `chat_threads` (saved chats for the UI)
 
-`{ _id: "<userId>:<threadId>", userId, threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `{ userId, updatedAt }`. Chats saved before logins have no `userId` and are not listed. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
+`{ _id: "<userId>:<threadId>", userId, threadId, title, turns: [{ question, answer, sources: [{ postId, title, author }], at, voiceSeconds? }], createdAt, updatedAt }`, at most 100 turns per thread (oldest dropped), index on `{ userId, updatedAt }`. Chats saved before logins have no `userId` and are not listed. Written after each finished turn; a write failure is logged and never fails the answer. Kept apart from the checkpoints on purpose: the checkpoints are the agent's memory (raw model messages, thinking blocks, tool calls), this is a stable read model for the UI.
 
 ## 5. npm scripts
 

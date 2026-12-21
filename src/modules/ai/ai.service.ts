@@ -1,7 +1,7 @@
 import { getAiDeps } from './container.ts';
 import { buildGraph, turnInput } from './agent/graph.ts';
 import { createChatUIStream } from './agent/stream.ts';
-import { summarizePost, suggestTags } from './agent/actions.ts';
+import { summarizePost, suggestTags, transcribeVoice } from './agent/actions.ts';
 import { createRetriever } from './rag/retriever.ts';
 import { getConfig } from './config.ts';
 import { classifyAiError } from './errors.ts';
@@ -9,6 +9,7 @@ import { noteProviderStatus } from './usageGuard.ts';
 import HttpError from '../../shared/http/HttpError.ts';
 import { describeError } from '../../shared/http/errorLog.ts';
 import type { PostView, Source, Turn } from './types.ts';
+import type { VoiceInput } from './voice.ts';
 
 // Error from the model or an upstream provider: 429 (rate limit), 503 (overloaded) or 502. An
 // HttpError, so the shared errorHandler answers it: the message is safe to show, the raw provider
@@ -39,7 +40,11 @@ function logAi(route: string, { threadId, steps, startedAt }: { threadId?: strin
 
 // Saves a finished turn to the UI transcript. Best effort: a failure is logged and never fails
 // the answer the user already has.
-async function recordTurn(userId: string, threadId: string | undefined, turn: { question: string; answer: string; sources: Source[] }) {
+async function recordTurn(
+  userId: string,
+  threadId: string | undefined,
+  turn: { question: string; answer: string; sources: Source[]; voiceSeconds?: number },
+) {
   if (!threadId || !turn.answer) return;
   try {
     await getAiDeps().threads.recordTurn(userId, threadId, turn);
@@ -48,10 +53,13 @@ async function recordTurn(userId: string, threadId: string | undefined, turn: { 
   }
 }
 
-// One transcript turn as two AI SDK UI messages, so useChat can show a saved chat as is.
+// One transcript turn as two AI SDK UI messages, so useChat can show a saved chat as is. A voice
+// turn keeps no audio: its user message is the transcript plus a data-voice part with the duration.
 function turnToUIMessages(threadId: string, turn: Turn, i: number) {
+  const text = { type: 'text' as const, text: turn.question };
+  const voice = { type: 'data-voice' as const, data: { seconds: turn.voiceSeconds ?? 0 } };
   return [
-    { id: `${threadId}-u${i}`, role: 'user' as const, parts: [{ type: 'text' as const, text: turn.question }] },
+    { id: `${threadId}-u${i}`, role: 'user' as const, parts: turn.voiceSeconds ? [voice, text] : [text] },
     {
       id: `${threadId}-a${i}`,
       role: 'assistant' as const,
@@ -91,7 +99,17 @@ class AiService {
   }
 
   // Returns a UI message stream for one chat turn. Errors after this point become `error` chunks.
-  async chat(userId: string, threadId: string, question: string, { signal }: { signal?: AbortSignal } = {}) {
+  // With `voice` the question comes from the recording (voice.ts) and `question` is ignored.
+  async chat(
+    userId: string,
+    threadId: string,
+    question: string,
+    { signal, voice }: { signal?: AbortSignal; voice?: VoiceInput } = {},
+  ) {
+    // Claude takes no audio input; only Gemini can hear a voice message.
+    if (voice && getConfig().provider !== 'gemini') {
+      throw new HttpError(400, 'Voice messages need the Gemini provider; type the question instead');
+    }
     const startedAt = Date.now();
     let graph: Awaited<ReturnType<typeof buildGraph>>;
     try {
@@ -104,9 +122,12 @@ class AiService {
       threadId: memoryKey(userId, threadId),
       question,
       signal,
-      onDone: async ({ steps, answer, sources }) => {
-        logAi('chat', { threadId, steps, startedAt });
-        await recordTurn(userId, threadId, { question, answer, sources });
+      listen: voice
+        ? (previous) => transcribeVoice(voice, previous, { languageModel: getAiDeps().languageModel, signal })
+        : undefined,
+      onDone: async ({ question: asked, steps, answer, sources }) => {
+        logAi(voice ? 'chat-voice' : 'chat', { threadId, steps, startedAt });
+        await recordTurn(userId, threadId, { question: asked, answer, sources, voiceSeconds: voice?.seconds });
       },
     });
   }

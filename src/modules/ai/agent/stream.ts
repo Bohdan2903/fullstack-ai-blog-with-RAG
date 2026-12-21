@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createUIMessageStream } from 'ai';
 import { toUIMessageStream } from '@ai-sdk/langchain';
-import type { AIMessageChunk } from '@langchain/core/messages';
-import { turnInput, keepValidCitations, type buildGraph } from './graph.ts';
+import type { AIMessageChunk, BaseMessage } from '@langchain/core/messages';
+import { turnInput, keepValidCitations, textOf, type buildGraph } from './graph.ts';
 import { limitNote } from './prompts.ts';
 import { getConfig } from '../config.ts';
 import { classifyAiError } from '../errors.ts';
@@ -12,6 +12,8 @@ import type { Source } from '../types.ts';
 type AgentGraph = Awaited<ReturnType<typeof buildGraph>>;
 
 export interface TurnResult {
+  // The typed question, or the transcript of a voice message.
+  question: string;
   steps: number;
   answer: string;
   sources: Source[];
@@ -21,12 +23,17 @@ export interface ChatStreamOptions {
   graph: AgentGraph;
   threadId: string;
   question: string;
+  // A voice turn: turns the recording into the question and its search query (transcribeVoice),
+  // given the thread's last two messages. `question` is ignored then.
+  listen?: (previous: string) => Promise<{ transcript: string; searchQuery: string }>;
   // Called once the answer is complete, before "finish" (not when the client aborted).
   onDone?: (turn: TurnResult) => Promise<void>;
   signal?: AbortSignal;
 }
 
 const GENERIC_ERROR = 'The answer could not be generated.';
+const VOICE_ERROR = 'The voice message could not be understood. Try again, or type the question.';
+const NO_SPEECH = 'No speech was heard in the voice message. Try again closer to the microphone.';
 
 // Rate-limit and overload errors get a specific hint; anything else stays generic.
 function safeErrorText(err: unknown): string {
@@ -79,14 +86,63 @@ function citationFilter(sourceCount: () => number) {
   };
 }
 
+type StreamWriter = Parameters<Parameters<typeof createUIMessageStream>[0]['execute']>[0]['writer'];
+type ChatConfig = { configurable: { thread_id: string } };
+type Heard = { transcript: string; searchQuery: string };
+
+interface ListenOptions {
+  graph: AgentGraph;
+  config: ChatConfig;
+  listen: NonNullable<ChatStreamOptions['listen']>;
+  writer: StreamWriter;
+  signal?: AbortSignal;
+}
+
+// The voice step, before the graph runs: shown as the "listen" progress step, then the transcript
+// as a data-transcript part, so the chat can show what was heard. Returns null when the turn must
+// end here; the error chunk has been written then. A rate limit or an overloaded model keeps its
+// own hint; any other provider error (an audio format the model refused) gets the voice hint.
+async function listenFirst({ graph, config, listen, writer, signal }: ListenOptions): Promise<Heard | null> {
+  writer.write({ type: 'data-step', data: { node: 'listen', status: 'running' }, transient: true });
+  const snapshot = await graph.getState(config);
+  const history = ((snapshot.values ?? {}) as { messages?: BaseMessage[] }).messages ?? [];
+  const previous = history.slice(-2).map(textOf).filter(Boolean).join('\n');
+  let heard: Heard;
+  try {
+    heard = await listen(previous);
+  } catch (err) {
+    if (signal?.aborted) return null;
+    console.error('[ai] voice transcription failed:', err instanceof Error ? err.message : err);
+    const { status, message } = classifyAiError(err);
+    noteProviderStatus(status);
+    writer.write({ type: 'error', errorText: status === 502 ? VOICE_ERROR : message });
+    return null;
+  }
+  writer.write({ type: 'data-step', data: { node: 'listen', status: 'done' }, transient: true });
+  if (!heard.transcript) {
+    writer.write({ type: 'error', errorText: NO_SPEECH });
+    return null;
+  }
+  writer.write({ type: 'data-transcript', data: { text: heard.transcript } });
+  return heard;
+}
+
 // Runs one chat turn and returns an AI SDK UI message stream (ReadableStream of UIMessageChunk).
-// Chunks: start, data-step (transient), text, tool input/output, data-sources, finish, or error.
+// Chunks: start, data-step (transient), data-transcript (voice turns), text, tool input/output,
+// data-sources, finish, or error.
 // `signal` aborts the graph run (the client went away): no more model calls, and the turn is not saved.
-export function createChatUIStream({ graph, threadId, question, onDone, signal }: ChatStreamOptions) {
+export function createChatUIStream({ graph, threadId, question: typed, listen, onDone, signal }: ChatStreamOptions) {
   const config = { configurable: { thread_id: threadId } };
   return createUIMessageStream({
     execute: async ({ writer }) => {
-      const graphStream = (await graph.stream(turnInput(question), {
+      let question = typed;
+      let searchQuery = '';
+      if (listen) {
+        const heard = await listenFirst({ graph, config, listen, writer, signal });
+        if (!heard) return;
+        ({ transcript: question, searchQuery } = heard);
+      }
+      const graphStream = (await graph.stream(turnInput(question, { searchQuery }), {
         ...config,
         streamMode: ['messages', 'custom', 'values'],
         signal,
@@ -150,7 +206,7 @@ export function createChatUIStream({ graph, threadId, question, onDone, signal }
       const sources = sourcesOf(values.sources);
       writer.write({ type: 'data-sources', data: { sources } });
       // Saved before "finish", so a client that refreshes its chat list on finish sees this turn.
-      await onDone?.({ steps: values.steps ?? 0, answer: values.answer ?? '', sources });
+      await onDone?.({ question, steps: values.steps ?? 0, answer: values.answer ?? '', sources });
       writer.write({ type: 'finish' });
     },
     onError: (err) => {

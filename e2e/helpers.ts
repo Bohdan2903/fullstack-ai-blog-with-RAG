@@ -46,6 +46,8 @@ export async function logIn(page: Page, user: TestUser): Promise<void> {
 }
 
 export async function logOut(page: Page): Promise<void> {
+  // Log out lives in the account menu in the header.
+  await page.getByRole('button', { name: /^Account menu for / }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page.getByRole('link', { name: 'Sign up' })).toBeVisible();
 }
