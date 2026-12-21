@@ -327,6 +327,42 @@
     @apply bg-sunken text-ink grid justify-self-start gap-2 rounded-bl-md;
   }
 
+  /* A voice message: the recording (while the chat is open) and what the model heard. */
+  .bubble.user.voice {
+    @apply grid gap-1.5;
+  }
+
+  .voice-label {
+    @apply m-0 inline-flex items-center gap-1.5 text-xs font-medium opacity-90;
+  }
+
+  .voice-audio {
+    @apply h-9 w-64 max-w-full;
+  }
+
+  .voice-transcript {
+    @apply italic opacity-90;
+  }
+
+  .mic-button {
+    @apply px-3;
+  }
+
+  .chat-input.recording {
+    @apply bg-surface border-line rounded-lg border px-3 py-2;
+  }
+
+  .recording-dot {
+    @apply bg-danger size-2.5 shrink-0 rounded-full;
+    animation: recording-pulse 1.2s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .recording-dot {
+      animation: none;
+    }
+  }
+
   .text {
     @apply leading-relaxed;
     white-space: pre-wrap;
@@ -425,5 +461,11 @@
 
   .pager-btn.current {
     @apply bg-accent text-accent-ink border-accent font-semibold;
+  }
+}
+
+@keyframes recording-pulse {
+  50% {
+    opacity: 0.35;
   }
 }

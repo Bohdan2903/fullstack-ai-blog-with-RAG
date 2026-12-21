@@ -9,6 +9,8 @@ import type { Page, Route } from '@playwright/test';
 //   GET  /api/ai/threads/:id { threadId, title, updatedAt, messages } with UI messages
 //   DELETE /api/ai/threads/:id
 // Everything else - sign-up, login, posts - goes to the real backend.
+// A voice message (a file part) is "heard" as StubAnswer.transcript, the way the server sends what
+// the model heard as a data-transcript part and saves it as the turn's question.
 
 export interface StubSource {
   postId: string;
@@ -19,12 +21,22 @@ export interface StubSource {
 export interface StubAnswer {
   text: string;
   sources?: StubSource[];
+  // What a voice message is heard as.
+  transcript?: string;
+}
+
+// A voice message as the page uploaded it.
+export interface StubVoice {
+  mediaType: string;
+  bytes: number;
+  seconds: number;
 }
 
 interface StoredTurn {
   question: string;
   answer: string;
   sources: StubSource[];
+  voiceSeconds?: number;
 }
 
 interface StoredThread {
@@ -43,9 +55,10 @@ function titleOf(question: string): string {
 }
 
 // One SSE event per chunk, in the order src/modules/ai/agent/stream.ts writes them.
-function uiMessageStream(answer: StubAnswer): string {
+function uiMessageStream(answer: StubAnswer, heard?: string): string {
   const id = 'stub-text-1';
   const chunks: unknown[] = [
+    ...(heard === undefined ? [] : [{ type: 'data-transcript', data: { text: heard } }]),
     { type: 'start' },
     { type: 'start-step' },
     { type: 'text-start', id },
@@ -58,14 +71,30 @@ function uiMessageStream(answer: StubAnswer): string {
   return `${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('')}data: [DONE]\n\n`;
 }
 
-// The last user message of the request body the AI SDK sends.
-function questionOf(body: unknown): string {
-  const messages = (body as { messages?: { role?: string; parts?: { type?: string; text?: string }[] }[] }).messages ?? [];
-  const last = messages.filter((m) => m.role === 'user').at(-1);
-  return (last?.parts ?? [])
+interface StubPart {
+  type?: string;
+  text?: string;
+  url?: string;
+  data?: { seconds?: number };
+}
+
+const messagesOf = (body: unknown) => (body as { messages?: { role?: string; parts?: StubPart[] }[] }).messages ?? [];
+
+// The last user message of the request body the AI SDK sends: its text, or its voice recording.
+function lastUserMessage(body: unknown): { text: string; voice?: StubVoice } {
+  const last = messagesOf(body).filter((m) => m.role === 'user').at(-1);
+  const parts = last?.parts ?? [];
+  const file = parts.find((p) => p.type === 'file');
+  const match = /^data:([^;,]+)[^,]*;base64,(.*)$/.exec(file?.url ?? '');
+  if (match) {
+    const seconds = parts.find((p) => p.type === 'data-voice')?.data?.seconds ?? 0;
+    return { text: '', voice: { mediaType: match[1] ?? '', bytes: Buffer.from(match[2] ?? '', 'base64').length, seconds } };
+  }
+  const text = parts
     .filter((p) => p.type === 'text')
     .map((p) => p.text ?? '')
     .join('');
+  return { text };
 }
 
 const threadIdOf = (url: string) => decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
@@ -76,25 +105,35 @@ const json = (route: Route, status: number, body: unknown) =>
 export interface AiStub {
   // What the next answer says. Change it between turns to script a conversation.
   setAnswer(answer: StubAnswer): void;
-  // The questions the page has asked, in order.
+  // The questions the page has asked, in order; a voice message counts as its transcript.
   questions(): string[];
+  // The voice messages the page has uploaded, in order.
+  voices(): StubVoice[];
+  // How many messages each chat request carried.
+  messageCounts(): number[];
 }
 
 // Installs the stub on a page. `answer` is what the agent replies until setAnswer changes it.
 export async function stubAi(page: Page, answer: StubAnswer): Promise<AiStub> {
   const threads = new Map<string, StoredThread>();
   const asked: string[] = [];
+  const voices: StubVoice[] = [];
+  const counts: number[] = [];
   let reply = answer;
 
   await page.route('**/api/ai/chat', async (route) => {
     const body: unknown = route.request().postDataJSON();
-    const question = questionOf(body);
+    counts.push(messagesOf(body).length);
+    const { text, voice } = lastUserMessage(body);
+    const heard = voice ? (reply.transcript ?? 'Voice question') : undefined;
+    const question = heard ?? text;
     asked.push(question);
+    if (voice) voices.push(voice);
     const threadId = String((body as { threadId?: string }).threadId ?? 'stub-thread');
     // The server saves the turn before it writes "finish", so the chat list is up to date by the
     // time the client refreshes it; the stub saves it here for the same reason.
     const thread = threads.get(threadId) ?? { threadId, title: titleOf(question), updatedAt: '', turns: [] };
-    thread.turns.push({ question, answer: reply.text, sources: reply.sources ?? [] });
+    thread.turns.push({ question, answer: reply.text, sources: reply.sources ?? [], voiceSeconds: voice?.seconds });
     thread.updatedAt = new Date().toISOString();
     threads.set(threadId, thread);
     await route.fulfill({
@@ -104,7 +143,7 @@ export async function stubAi(page: Page, answer: StubAnswer): Promise<AiStub> {
         'x-vercel-ai-ui-message-stream': 'v1',
         'cache-control': 'no-cache',
       },
-      body: uiMessageStream(reply),
+      body: uiMessageStream(reply, heard),
     });
   });
 
@@ -129,7 +168,14 @@ export async function stubAi(page: Page, answer: StubAnswer): Promise<AiStub> {
       title: thread.title,
       updatedAt: thread.updatedAt,
       messages: thread.turns.flatMap((turn, i) => [
-        { id: `${thread.threadId}-u${i}`, role: 'user', parts: [{ type: 'text', text: turn.question }] },
+        {
+          id: `${thread.threadId}-u${i}`,
+          role: 'user',
+          parts: [
+            ...(turn.voiceSeconds ? [{ type: 'data-voice', data: { seconds: turn.voiceSeconds } }] : []),
+            { type: 'text', text: turn.question },
+          ],
+        },
         {
           id: `${thread.threadId}-a${i}`,
           role: 'assistant',
@@ -147,5 +193,7 @@ export async function stubAi(page: Page, answer: StubAnswer): Promise<AiStub> {
       reply = next;
     },
     questions: () => [...asked],
+    voices: () => [...voices],
+    messageCounts: () => [...counts],
   };
 }

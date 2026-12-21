@@ -6,6 +6,7 @@ Playwright drives a real browser through the paths a visitor actually takes:
 |---|---|
 | `posts.spec.ts` | sign-up, login, writing a post, and what a second account may do with it (UI and API) |
 | `ask.spec.ts` | asking a question, the answer with its sources, and opening the saved chat again |
+| `voice.spec.ts` | recording a voice message (Chromium's fake microphone), what was heard, and the saved voice turn |
 
 `helpers.ts` holds the steps every spec repeats; `aiStub.ts` answers the AI endpoints inside the
 browser.
@@ -27,7 +28,7 @@ message stream from `src/modules/ai/agent/stream.ts`, and the thread shapes from
   shown, the citation links to the right post, the chat is in the sidebar and can be reopened.
 
 The cost of that choice: the backend's own chat path is not covered here. It is covered offline by
-`tests/chat-stream.test.ts` and `tests/agent.test.ts`, which run the real graph against scripted
+`tests/chat-stream.test.ts`, `tests/voice.test.ts` and `tests/agent.test.ts`, which run the real graph against scripted
 models.
 
 ## Running them

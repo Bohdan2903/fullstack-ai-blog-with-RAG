@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useChat } from '@ai-sdk/react';
@@ -9,6 +9,8 @@ import { ApiError, deleteThread, getThread, listThreads, toError } from '../api'
 import { authorizedFetch } from '../auth/session';
 import { useAuth } from '../auth/useAuth';
 import type { Source, ThreadSummary } from '../types';
+import { canRecordVoice, formatSeconds, MAX_VOICE_SECONDS, useVoiceRecorder } from '../useVoiceRecorder';
+import type { RecordedVoice } from '../useVoiceRecorder';
 
 // The chat transport's fetch: sends the Bearer token and refreshes once on 401 (authorizedFetch).
 // Throws with the server's { message } on other HTTP errors (e.g. 503 when no API key is set).
@@ -40,6 +42,12 @@ function AskWorkspace() {
   const { threadId: routeId } = useParams();
   const navigate = useNavigate();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
+  // The draft that has become a saved chat. A ref, not state: the navigation to /ask/:id renders
+  // later than a state update would, and a render in between with a new draft id would remount the
+  // chat and drop what only the browser has (a voice message's recording). Back on "/ask", the
+  // saved draft is replaced by a fresh one during that render.
+  const savedDraftId = useRef<string | null>(null);
+  if (!routeId && draftId === savedDraftId.current) setDraftId(crypto.randomUUID());
   const threadId = routeId ?? draftId;
 
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -65,8 +73,8 @@ function AskWorkspace() {
   const onTurnSaved = useCallback(
     (id: string) => {
       if (!routeId) {
+        savedDraftId.current = id; // the next "/ask" visit starts fresh
         navigate(`/ask/${id}`, { replace: true });
-        setDraftId(crypto.randomUUID()); // the next "/ask" visit starts fresh
       }
       refresh();
     },
@@ -193,13 +201,20 @@ interface ChatSessionProps {
 function ChatSession({ threadId, initialMessages, onTurnSaved }: ChatSessionProps) {
   const [input, setInput] = useState('');
   const [steps, setSteps] = useState<ProgressStep[]>([]);
+  const [voiceError, setVoiceError] = useState<Error | null>(null);
+  const [voiceAvailable] = useState(canRecordVoice);
 
+  // Only the new message is sent: the server reads the last user message and keeps the history
+  // itself, and an earlier voice message would otherwise be uploaded again with every question.
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: '/api/ai/chat',
         body: { threadId },
         fetch: checkedFetch,
+        prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
+          body: { ...body, id, messages: messages.slice(-1), trigger, messageId },
+        }),
       }),
     [threadId],
   );
@@ -223,6 +238,19 @@ function ChatSession({ threadId, initialMessages, onTurnSaved }: ChatSessionProp
 
   const busy = status === 'submitted' || status === 'streaming';
 
+  function sendVoice(voice: RecordedVoice) {
+    setSteps([]);
+    setVoiceError(null);
+    sendMessage({
+      parts: [
+        { type: 'file', mediaType: voice.mediaType, url: voice.url },
+        { type: 'data-voice', data: { seconds: Math.round(voice.seconds) } },
+      ],
+    });
+  }
+
+  const recorder = useVoiceRecorder({ onRecorded: sendVoice, onError: setVoiceError });
+
   function onSubmit(e: SyntheticEvent) {
     e.preventDefault();
     const text = input.trim();
@@ -240,41 +268,77 @@ function ChatSession({ threadId, initialMessages, onTurnSaved }: ChatSessionProp
             Ask a question about the blog.<br />The answer cites the posts it came from.
           </p>
         )}
-        {messages.map((m) => (
-          <Message key={m.id} message={m} />
+        {messages.map((m, i) => (
+          <Message key={m.id} message={m} heard={transcriptOf(messages[i + 1])} />
         ))}
         {busy && <StepList steps={steps} />}
         {status === 'submitted' && <p className="status py-0">Thinking…</p>}
       </div>
 
-      <ErrorBox error={error} />
+      <ErrorBox error={voiceError ?? error} />
 
-      <form className="chat-input mt-3 flex items-end gap-2" onSubmit={onSubmit}>
-        <textarea
-          rows={2}
-          className="flex-1 resize-y"
-          placeholder="Ask about the posts…"
-          maxLength={1000}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              onSubmit(e);
-            }
-          }}
-        />
-        {busy ? (
-          <button type="button" className="button secondary" onClick={() => stop()}>Stop</button>
-        ) : (
-          <button type="submit" className="button" disabled={!input.trim()}>Send</button>
-        )}
-      </form>
+      {recorder.recording ? (
+        <div className="chat-input recording mt-3 flex items-center gap-3" role="status">
+          <span className="recording-dot" aria-hidden="true" />
+          <span className="flex-1 text-sm">
+            Recording <span className="tabular-nums">{formatSeconds(recorder.elapsed)}</span>
+            <span className="meta"> / {formatSeconds(MAX_VOICE_SECONDS)}</span>
+          </span>
+          <button type="button" className="button secondary" onClick={recorder.cancel}>Cancel</button>
+          <button type="button" className="button" onClick={recorder.finish}>Send voice</button>
+        </div>
+      ) : (
+        <form className="chat-input mt-3 flex items-end gap-2" onSubmit={onSubmit}>
+          <textarea
+            rows={2}
+            className="flex-1 resize-y"
+            placeholder="Ask about the posts…"
+            maxLength={1000}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                onSubmit(e);
+              }
+            }}
+          />
+          {voiceAvailable && !busy && (
+            <button
+              type="button"
+              className="button secondary mic-button"
+              aria-label="Record a voice message"
+              title="Record a voice message"
+              onClick={() => {
+                setVoiceError(null);
+                recorder.start();
+              }}
+            >
+              <MicrophoneIcon />
+            </button>
+          )}
+          {busy ? (
+            <button type="button" className="button secondary" onClick={() => stop()}>Stop</button>
+          ) : (
+            <button type="submit" className="button" disabled={!input.trim()}>Send</button>
+          )}
+        </form>
+      )}
     </>
   );
 }
 
+function MicrophoneIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
 const STEP_LABELS: Record<string, string> = {
+  listen: 'Listening to the voice message',
   rewrite: 'Rewriting the question',
   retrieve: 'Searching posts',
   grade: 'Checking relevance',
@@ -313,8 +377,42 @@ function sourcesOf(data: unknown): Source[] {
   return [];
 }
 
-function Message({ message }: { message: UIMessage }) {
+// What the model heard in a voice message: the data-transcript part of the answer that follows it.
+function transcriptOf(next: UIMessage | undefined): string | undefined {
+  const part = next?.role === 'assistant' ? next.parts.find((p) => p.type === 'data-transcript') : undefined;
+  const data: unknown = part && 'data' in part ? part.data : undefined;
+  return typeof data === 'object' && data !== null && 'text' in data && typeof data.text === 'string' ? data.text : undefined;
+}
+
+// The seconds of a "data-voice" part, or null for a typed message.
+function voiceSecondsOf(message: UIMessage): number | null {
+  const part = message.parts.find((p) => p.type === 'data-voice');
+  const data: unknown = part && 'data' in part ? part.data : undefined;
+  if (typeof data !== 'object' || data === null) return null;
+  return 'seconds' in data && typeof data.seconds === 'number' ? data.seconds : 0;
+}
+
+// A voice message shows its recording while the chat is open (a saved chat keeps no audio) and
+// what the model heard: the live transcript, or the saved one, which is the message text.
+function VoiceBubble({ message, seconds, heard }: { message: UIMessage; seconds: number; heard?: string }) {
+  const audio = message.parts.find((p) => p.type === 'file');
+  const saved = message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(' ');
+  const transcript = heard ?? saved;
+  return (
+    <div className="bubble user voice">
+      <p className="voice-label">
+        <MicrophoneIcon /> Voice message{seconds > 0 && ` · ${formatSeconds(seconds)}`}
+      </p>
+      {audio?.type === 'file' && <audio className="voice-audio" controls preload="metadata" src={audio.url} />}
+      {transcript && <p className="voice-transcript">“{transcript}”</p>}
+    </div>
+  );
+}
+
+function Message({ message, heard }: { message: UIMessage; heard?: string }) {
   if (message.role === 'user') {
+    const seconds = voiceSecondsOf(message);
+    if (seconds !== null) return <VoiceBubble message={message} seconds={seconds} heard={heard} />;
     return (
       <div className="bubble user">
         {message.parts.map((p, i) => (p.type === 'text' ? <p key={i}>{p.text}</p> : null))}

@@ -90,6 +90,12 @@ export function useVoiceRecorder({
       callbacks.current.onError(microphoneError(err));
       return;
     }
+    // A second click while the permission prompt was open: keep the first recording, and release
+    // this stream, or the browser would show the microphone as in use until the tab closes.
+    if (current.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: BITRATE });
     const chunks: Blob[] = [];
     const active: Recording = { recorder, stream, startedAt: performance.now(), cancelled: false };
